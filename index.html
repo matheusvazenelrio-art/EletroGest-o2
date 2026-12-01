@@ -728,6 +728,10 @@ Sincronizado Ao Vivo
       const [y, m, d] = str.split("-").map(Number);
       return new Date(y, m - 1, d);
     }
+    if (/^\d{2}\/\d{2}\/\d{4}$/.test(str)) {
+      const [d, m, y] = str.split("/").map(Number);
+      return new Date(y, m - 1, d);
+    }
     const parsed = new Date(str);
     return isNaN(parsed.getTime()) ? null : parsed;
   }
@@ -759,13 +763,14 @@ Sincronizado Ao Vivo
     );
   }
 
-  function normalizeOrderDoc(doc) {
+  function normalizeOrderDoc(doc, sourceUid = LEGACY_USER_DOC_ID) {
     const d = doc.data() || {};
     const latVal = d.lat ?? d.latitude ?? d.coordLat ?? null;
     const lngVal = d.lng ?? d.longitude ?? d.lon ?? d.coordLng ?? null;
 
     return {
       id: doc.id,
+      sourceUid,
       osProject: d.osProject ?? d.os ?? d.projeto ?? d.numeroOs ?? d.ordem ?? doc.id,
       origem: d.origem ?? d.origin ?? "OSM",
       category: String(d.category ?? d.categoria ?? "OUTROS").toUpperCase(),
@@ -781,21 +786,31 @@ Sincronizado Ao Vivo
       description: d.description ?? d.descricao ?? d.descrição ?? d.obs ?? "",
       fiscalizarObs: d.fiscalizarObs ?? d.observacaoFiscalizacao ?? "",
       fiscalizadaAt: d.fiscalizadaAt ?? null,
-      photoBase64: d.photoBase64 ?? d.foto ?? null,
+      photoBase64: d.photoBase64 ?? d.foto ?? d.photo ?? null,
       checklist: d.checklist ?? null,
       createdAt: d.createdAt ?? null
     };
   }
 
-  function getOrdersCollectionRef(user) {
-    if (!db) return null;
-    const targetUserId = LEGACY_USER_DOC_ID || (user && user.uid);
+  function getOrdersCollectionRefByUid(uid) {
+    if (!db || !uid) return null;
     return db
       .collection("artifacts")
       .doc(ARTIFACT_APP_ID)
       .collection("users")
-      .doc(targetUserId)
+      .doc(uid)
       .collection(ORDERS_SUBCOLLECTION);
+  }
+
+  function getOrdersCollectionRef(user) {
+    return getOrdersCollectionRefByUid(LEGACY_USER_DOC_ID || (user && user.uid));
+  }
+
+  function getDocRefForOrder(orderId) {
+    const existing = state.orders.find((o) => o.id === orderId);
+    const targetUid = existing?.sourceUid || LEGACY_USER_DOC_ID;
+    const col = getOrdersCollectionRefByUid(targetUid);
+    return col ? col.doc(orderId) : null;
   }
 
   function updateSyncBadge(text, mode = "syncing") {
@@ -837,7 +852,7 @@ Sincronizado Ao Vivo
     applyTheme(!isCurrentlyDark);
   };
 
-  // 5. AUTENTICAÇÃO GOOGLE (POPUP DIRETO) & FIRESTORE REALTIME
+  // 5. AUTENTICAÇÃO GOOGLE (POPUP DIRETO) & FIRESTORE LEITURA DUPLA
   window.handleAuthAction = async function () {
     if (!firebaseReady || !auth) {
       showToast("Firebase não inicializado. Verifique a ligação ou o domínio.", "error");
@@ -927,32 +942,66 @@ Sincronizado Ao Vivo
       state.unsubscribeOrders = null;
     }
 
-    const colRef = getOrdersCollectionRef(user);
-    state.activeCollectionRef = colRef;
-    if (!colRef) return;
+    const legacyRef = getOrdersCollectionRef(user);
+    state.activeCollectionRef = legacyRef;
+    if (!legacyRef) return;
 
     updateSyncBadge("🔄 A sincronizar...", "syncing");
 
-    state.unsubscribeOrders = colRef.onSnapshot(
+    const legacyMap = new Map();
+    const currentMap = new Map();
+
+    const mergeAndRender = () => {
+      const merged = new Map([...legacyMap, ...currentMap]);
+      state.orders = Array.from(merged.values());
+
+      const activeIds = new Set(
+        state.orders.filter((o) => o.status !== "CONCLUÍDO").map((o) => o.id)
+      );
+      for (const id of state.selectedIds) {
+        if (!activeIds.has(id)) state.selectedIds.delete(id);
+      }
+
+      updateSyncBadge("🟢 Ao Vivo", "online");
+      refreshAllViews();
+    };
+
+    const unsubLegacy = legacyRef.onSnapshot(
       (snapshot) => {
-        state.orders = snapshot.docs.map(normalizeOrderDoc);
-
-        const activeIds = new Set(
-          state.orders.filter((o) => o.status !== "CONCLUÍDO").map((o) => o.id)
-        );
-        for (const id of state.selectedIds) {
-          if (!activeIds.has(id)) state.selectedIds.delete(id);
-        }
-
-        updateSyncBadge("🟢 Ao Vivo", "online");
-        refreshAllViews();
+        legacyMap.clear();
+        snapshot.docs.forEach((doc) => {
+          legacyMap.set(doc.id, normalizeOrderDoc(doc, LEGACY_USER_DOC_ID));
+        });
+        mergeAndRender();
       },
       (error) => {
-        console.error("Firestore error:", error);
+        console.error("Firestore legacy error:", error);
         updateSyncBadge("⚠️ Erro Sync", "error");
-        showToast("Erro ao sincronizar ordens: " + error.message, "error");
+        showToast("Erro ao sincronizar ordens antigas: " + error.message, "error");
       }
     );
+
+    let unsubCurrent = () => {};
+    if (user && user.uid && user.uid !== LEGACY_USER_DOC_ID) {
+      const currentRef = getOrdersCollectionRefByUid(user.uid);
+      if (currentRef) {
+        unsubCurrent = currentRef.onSnapshot(
+          (snapshot) => {
+            currentMap.clear();
+            snapshot.docs.forEach((doc) => {
+              currentMap.set(doc.id, normalizeOrderDoc(doc, user.uid));
+            });
+            mergeAndRender();
+          },
+          (err) => console.warn("Aviso leitura UID atual:", err)
+        );
+      }
+    }
+
+    state.unsubscribeOrders = () => {
+      unsubLegacy();
+      unsubCurrent();
+    };
   }
 
   // 6. NAVEGAÇÃO ENTRE ABAS
@@ -1502,10 +1551,12 @@ Sincronizado Ao Vivo
   }
 
   window.deleteOrder = async function (orderId) {
-    if (!orderId || !state.activeCollectionRef) return;
+    if (!orderId) return;
+    const docRef = getDocRefForOrder(orderId);
+    if (!docRef) return;
     if (!confirm("Deseja realmente eliminar esta ordem de serviço?")) return;
     try {
-      await state.activeCollectionRef.doc(orderId).delete();
+      await docRef.delete();
       state.selectedIds.delete(orderId);
       updateSelectedCountBadge();
       showToast("Ordem eliminada.", "success");
@@ -1577,9 +1628,10 @@ Sincronizado Ao Vivo
   };
 
   window.reopenOrder = async function (orderId) {
-    if (!state.activeCollectionRef) return;
+    const docRef = getDocRefForOrder(orderId);
+    if (!docRef) return;
     try {
-      await state.activeCollectionRef.doc(orderId).update({
+      await docRef.update({
         status: "PENDENTE",
         updatedAt: firebase.firestore.FieldValue.serverTimestamp()
       });
@@ -1598,7 +1650,7 @@ Sincronizado Ao Vivo
     const concluded = state.orders.filter((o) => o.status === "CONCLUÍDO");
     const pending = active.filter((o) => o.status === "PENDENTE");
     const inspected = active.filter((o) =>
-      Boolean(o.fiscalizadaAt || o.urgencia || o.fiscalizarObs)
+      Boolean(o.fiscalizadaAt || (o.urgencia && o.urgencia !== "Não Avaliada") || o.fiscalizarObs)
     );
     const emergencies = active.filter(
       (o) => o.urgencia === "Emergência" || o.origem === "EMERGÊNCIA"
@@ -2035,7 +2087,9 @@ Sincronizado Ao Vivo
   };
 
   window.saveFiscalizar = async function () {
-    if (!state.editingOrderId || !state.activeCollectionRef) return;
+    if (!state.editingOrderId) return;
+    const docRef = getDocRefForOrder(state.editingOrderId);
+    if (!docRef) return;
 
     const newStatus = document.getElementById("fiscalizarStatusSelect")?.value || "PENDENTE";
     const scheduledDate =
@@ -2077,7 +2131,7 @@ Sincronizado Ao Vivo
         payload.photoBase64 = state.fiscalizarPhotoBase64;
       }
 
-      await state.activeCollectionRef.doc(state.editingOrderId).update(payload);
+      await docRef.update(payload);
       showToast("Vistoria guardada com sucesso!", "success");
       window.closeFiscalizarModal();
     } catch (err) {

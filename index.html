@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="pt-BR" class="dark">
+<html lang="pt-PT" class="dark">
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
@@ -112,7 +112,7 @@ tailwind.config = {
 <div>
 <h1 class="font-black text-lg tracking-tight text-slate-900 dark:text-white flex items-center gap-2">
 EletroGestão
-<span id="syncStatusBadge" class="text-[10px] font-bold px-2.5 py-0.5 rounded-full bg-amber-500/10 text-amber-600 dark:text-amber-400 border border-amber-500/20">🔄 Conectando...</span>
+<span id="syncStatusBadge" class="text-[10px] font-bold px-2.5 py-0.5 rounded-full bg-amber-500/10 text-amber-600 dark:text-amber-400 border border-amber-500/20">🔄 A ligar...</span>
 </h1>
 <p class="text-[11px] text-slate-500 dark:text-slate-400 font-medium">Sistema Integrado de Manutenção Elétrica</p>
 </div>
@@ -165,7 +165,7 @@ EletroGestão
 <div class="max-w-md space-y-2">
 <h2 class="text-2xl font-black text-slate-900 dark:text-white">Acesso Restrito ao Sistema</h2>
 <p class="text-xs text-slate-500 dark:text-slate-400 leading-relaxed">
-Para visualizar o mapa interativo, gerenciar demandas, acessar o dashboard e criar novas ordens de serviço, faça login com sua conta Google.
+Para visualizar o mapa interativo, gerir demandas, aceder ao dashboard e criar novas ordens de serviço, inicie sessão com a sua conta Google.
 </p>
 </div>
 <button type="button" onclick="window.handleAuthAction()" class="px-6 py-3.5 rounded-2xl text-xs font-black bg-amber-500 hover:bg-amber-600 text-slate-950 transition-all flex items-center gap-2 shadow-lg shadow-amber-500/20 hover:scale-105 active:scale-95 justify-center">
@@ -197,7 +197,7 @@ Para visualizar o mapa interativo, gerenciar demandas, acessar o dashboard e cri
 </div>
 <div class="flex items-center gap-3 text-xs">
 <span class="text-slate-500 dark:text-slate-400 font-medium">
-Exibindo <span id="mapCounter" class="text-amber-600 dark:text-amber-400 font-bold">0</span> pontos georreferenciados
+A exibir <span id="mapCounter" class="text-amber-600 dark:text-amber-400 font-bold">0</span> pontos georreferenciados
 </span>
 <button type="button" onclick="window.openUnmappedModal()" id="unmappedBtn" class="hidden px-2.5 py-1 bg-amber-500/10 hover:bg-amber-500/20 text-amber-600 dark:text-amber-400 border border-amber-500/30 rounded-xl font-bold transition-all flex items-center justify-center">
 ⚠️ <span id="unmappedCountBadge">0</span> sem GPS
@@ -225,7 +225,7 @@ Exibindo <span id="mapCounter" class="text-amber-600 dark:text-amber-400 font-bo
 
 <div class="relative w-full md:w-80">
 <label for="searchInput" class="sr-only">Buscar por OS</label>
-<input type="text" id="searchInput" oninput="window.onSearchInput()" placeholder="Buscar OS, Ponto..." class="w-full bg-slate-100 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 text-slate-800 dark:text-slate-100 placeholder-slate-400 dark:placeholder-slate-500 text-xs rounded-xl pl-9 pr-4 py-2.5 outline-none focus:ring-2 focus:ring-amber-500">
+<input type="text" id="searchInput" oninput="window.onSearchInput()" placeholder="Pesquisar OS, Ponto..." class="w-full bg-slate-100 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 text-slate-800 dark:text-slate-100 placeholder-slate-400 dark:placeholder-slate-500 text-xs rounded-xl pl-9 pr-4 py-2.5 outline-none focus:ring-2 focus:ring-amber-500">
 <span class="absolute left-3 top-2.5 text-slate-400 text-xs">🔍</span>
 </div>
 
@@ -254,8 +254,8 @@ Exibindo <span id="mapCounter" class="text-amber-600 dark:text-amber-400 font-bo
 </select>
 
 <div class="flex items-center bg-slate-100 dark:bg-slate-950 p-1 rounded-xl border border-slate-300 dark:border-slate-800">
-<button type="button" onclick="window.setListViewMode('cards')" id="viewModeCardsBtn" aria-label="Visualização em Cards" class="px-3 py-1.5 rounded-lg text-xs font-bold text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white transition-all flex items-center justify-center">
-📇 Cards
+<button type="button" onclick="window.setListViewMode('cards')" id="viewModeCardsBtn" aria-label="Visualização em Cartões" class="px-3 py-1.5 rounded-lg text-xs font-bold text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white transition-all flex items-center justify-center">
+📇 Cartões
 </button>
 <button type="button" onclick="window.setListViewMode('rowlist')" id="viewModeRowListBtn" aria-label="Visualização em Lista" class="px-3 py-1.5 rounded-lg text-xs font-bold bg-amber-500 text-slate-950 transition-all shadow-sm flex items-center justify-center">
 📑 Lista
@@ -283,10 +283,10 @@ Traçar Rota (<span id="selectedCountBadge">0</span>)
 
 <!-- Pagination Container -->
 <div id="paginationContainer" class="flex items-center justify-between pt-4 pb-2 px-2 text-xs">
-<span id="paginationInfo" class="text-slate-500">Mostrando 0 de 0</span>
+<span id="paginationInfo" class="text-slate-500">A mostrar 0 de 0</span>
 <div class="flex gap-2">
 <button type="button" id="prevPageBtn" onclick="window.changePage(-1)" class="px-3 py-1.5 bg-slate-200 dark:bg-slate-800 rounded-xl font-bold disabled:opacity-40">Anterior</button>
-<button type="button" id="nextPageBtn" onclick="window.changePage(1)" class="px-3 py-1.5 bg-slate-200 dark:bg-slate-800 rounded-xl font-bold disabled:opacity-40">Próxima</button>
+<button type="button" id="nextPageBtn" onclick="window.changePage(1)" class="px-3 py-1.5 bg-slate-200 dark:bg-slate-800 rounded-xl font-bold disabled:opacity-40">Seguinte</button>
 </div>
 </div>
 </div>
@@ -296,7 +296,7 @@ Traçar Rota (<span id="selectedCountBadge">0</span>)
 <div class="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-2 pb-2 border-b border-slate-200/80 dark:border-slate-800">
 <div>
 <h2 class="text-base font-black text-slate-900 dark:text-white tracking-tight flex items-center gap-2">
-<span>⚡</span> Painel Executivo & Indicadores (Clique em um indicador para filtrar)
+<span>⚡</span> Painel Executivo & Indicadores (Clique num indicador para filtrar)
 </h2>
 <p class="text-xs text-slate-500 dark:text-slate-400">Visão consolidada em tempo real da operação.</p>
 </div>
@@ -374,7 +374,7 @@ Sincronizado Ao Vivo
 
 <div class="bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800/80 p-6 rounded-3xl shadow-sm hover:shadow-md transition-all space-y-4">
 <div class="flex items-center justify-between">
-<h3 class="text-xs font-black text-slate-700 dark:text-slate-200 uppercase tracking-wider flex items-center gap-2"><span>👷</span> Equipes Sugeridas</h3>
+<h3 class="text-xs font-black text-slate-700 dark:text-slate-200 uppercase tracking-wider flex items-center gap-2"><span>👷</span> Equipas Sugeridas</h3>
 <span class="text-[10px] font-bold text-slate-400 bg-slate-100 dark:bg-slate-800 px-2.5 py-1 rounded-lg">Clique na barra</span>
 </div>
 <div class="h-64 relative flex items-center justify-center"><canvas id="equipeChart"></canvas></div>
@@ -388,13 +388,13 @@ Sincronizado Ao Vivo
 <div class="bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 p-6 rounded-2xl shadow-sm space-y-4">
 <div class="border-b border-slate-200/80 dark:border-slate-800 pb-3 flex items-center justify-between">
 <div>
-<h2 class="text-sm font-black text-amber-600 dark:text-amber-500">📁 Importar Planilha em Lote (Excel / CSV)</h2>
-<p class="text-[11px] text-slate-500 dark:text-slate-400">Envie um arquivo .xlsx, .xls ou .csv com várias demandas.</p>
+<h2 class="text-sm font-black text-amber-600 dark:text-amber-500">📁 Importar Folha de Cálculo em Lote (Excel / CSV)</h2>
+<p class="text-[11px] text-slate-500 dark:text-slate-400">Envie um ficheiro .xlsx, .xls ou .csv com várias demandas.</p>
 </div>
 </div>
 <div class="flex flex-col sm:flex-row items-center gap-3">
 <label id="importBtn" class="w-full sm:w-auto flex-1 text-center py-3 px-4 rounded-xl text-xs font-bold bg-amber-500/10 hover:bg-amber-500/20 text-amber-700 dark:text-amber-400 border border-amber-500/30 cursor-pointer transition-all flex items-center justify-center gap-2">
-<span>📊 Selecionar Planilha / CSV</span>
+<span>📊 Selecionar Folha de Cálculo / CSV</span>
 <input type="file" id="excelFileInput" accept=".xlsx, .xls, .csv" onchange="window.processExcelImport(event)" class="hidden">
 </label>
 </div>
@@ -402,8 +402,8 @@ Sincronizado Ao Vivo
 
 <div class="bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 p-6 rounded-2xl shadow-sm space-y-6">
 <div class="border-b border-slate-200/80 dark:border-slate-800 pb-4">
-<h2 class="text-lg font-black text-amber-600 dark:text-amber-500">➕ Cadastrar Nova Ordem de Manutenção</h2>
-<p class="text-xs text-slate-500 dark:text-slate-400">Preencha os campos abaixo para registrar a demanda no sistema.</p>
+<h2 class="text-lg font-black text-amber-600 dark:text-amber-500">➕ Registar Nova Ordem de Manutenção</h2>
+<p class="text-xs text-slate-500 dark:text-slate-400">Preencha os campos abaixo para registar a demanda no sistema.</p>
 </div>
 
 <form onsubmit="window.handleCreateOrder(event)" class="space-y-4">
@@ -437,7 +437,7 @@ Sincronizado Ao Vivo
 </div>
 
 <div>
-<label for="equipeSugerida" class="block text-xs font-bold text-slate-600 dark:text-slate-300 uppercase mb-1">Equipe Sugerida</label>
+<label for="equipeSugerida" class="block text-xs font-bold text-slate-600 dark:text-slate-300 uppercase mb-1">Equipa Sugerida</label>
 <select id="equipeSugerida" class="w-full bg-slate-100 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 text-slate-800 dark:text-slate-100 rounded-xl px-4 py-2.5 text-xs outline-none focus:ring-2 focus:ring-amber-500">
 <option value="Não definida">Não definida</option>
 <option value="Linha Viva">Linha Viva</option>
@@ -508,7 +508,7 @@ Sincronizado Ao Vivo
 </div>
 
 <button type="button" onclick="window.useCurrentLocation()" class="w-full text-center py-2.5 px-4 rounded-xl text-xs font-bold bg-slate-200/80 hover:bg-slate-300/80 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-800 dark:text-amber-400 transition-all border border-slate-300 dark:border-slate-700 flex items-center justify-center gap-2">
-📍 Usar minha localização GPS atual
+📍 Usar a minha localização GPS atual
 </button>
 
 <div>
@@ -518,7 +518,7 @@ Sincronizado Ao Vivo
 
 <div class="pt-4 flex gap-3">
 <button type="submit" id="submitCreateBtn" class="flex-1 py-3 bg-amber-500 hover:bg-amber-600 text-slate-950 rounded-xl text-xs font-black shadow-md hover:shadow-amber-500/20 transition-all uppercase flex items-center justify-center gap-2">
-<span>💾 Salvar Ordem de Serviço</span>
+<span>💾 Guardar Ordem de Serviço</span>
 </button>
 </div>
 </form>
@@ -612,8 +612,8 @@ Sincronizado Ao Vivo
 <div>
 <label for="fiscalizarPhotoInput" class="block text-xs font-bold text-slate-600 dark:text-slate-300 uppercase mb-1">Foto da Vistoria (Opcional - Compactada &lt; 50KB)</label>
 <input type="file" id="fiscalizarPhotoInput" accept="image/*" onchange="window.processFiscalizarPhoto(event)" class="w-full text-slate-500 dark:text-slate-400 text-xs file:mr-3 file:py-2 file:px-3 file:rounded-xl file:border-0 file:text-xs file:font-bold file:bg-amber-500/10 file:text-amber-600 dark:file:text-amber-400 cursor-pointer">
-<div id="photoCompressStatus" class="text-[10px] text-amber-600 dark:text-amber-400 mt-1 font-semibold hidden">⌛ Processando e otimizando imagem...</div>
-<img id="fiscalizarPhotoPreview" alt="Prévia da foto da vistoria" class="hidden mt-2 w-full h-36 object-cover rounded-xl border border-slate-200 dark:border-slate-800">
+<div id="photoCompressStatus" class="text-[10px] text-amber-600 dark:text-amber-400 mt-1 font-semibold hidden">⌛ A processar e otimizar imagem...</div>
+<img id="fiscalizarPhotoPreview" alt="Pré-visualização da foto da vistoria" class="hidden mt-2 w-full h-36 object-cover rounded-xl border border-slate-200 dark:border-slate-800">
 </div>
 
 <div>
@@ -624,7 +624,7 @@ Sincronizado Ao Vivo
 
 <div class="p-4 border-t border-slate-200 dark:border-slate-800 flex justify-end gap-2 bg-slate-50 dark:bg-slate-950">
 <button type="button" onclick="window.closeFiscalizarModal()" class="px-4 py-2 bg-slate-200 dark:bg-slate-800 text-slate-700 dark:text-slate-300 rounded-xl text-xs font-bold">Cancelar</button>
-<button type="button" id="saveFiscalizarBtn" onclick="window.saveFiscalizar()" class="px-4 py-2 bg-amber-500 hover:bg-amber-600 text-slate-950 font-black rounded-xl text-xs shadow-sm transition-all">Salvar Vistoria</button>
+<button type="button" id="saveFiscalizarBtn" onclick="window.saveFiscalizar()" class="px-4 py-2 bg-amber-500 hover:bg-amber-600 text-slate-950 font-black rounded-xl text-xs shadow-sm transition-all">Guardar Vistoria</button>
 </div>
 </div>
 </div>
@@ -650,7 +650,10 @@ Sincronizado Ao Vivo
   let db = null;
   let firebaseReady = false;
   let authInProgress = false;
-  const COLLECTION_NAME = "ordens_servico";
+
+  const LEGACY_USER_DOC_ID = "FLeSRorKn9ZY0Xvn5WuDHEZtwSc2";
+  const ARTIFACT_APP_ID = "eletrogestao_v2";
+  const ORDERS_SUBCOLLECTION = "electrical_orders";
 
   try {
     if (!firebase.apps.length) {
@@ -674,6 +677,7 @@ Sincronizado Ao Vivo
     pageSize: 12,
     dashFilter: null,
     unsubscribeOrders: null,
+    activeCollectionRef: null,
     map: null,
     clusterGroup: null,
     charts: {
@@ -731,7 +735,7 @@ Sincronizado Ao Vivo
   function formatDateBR(val) {
     const d = parseDateValue(val);
     if (!d) return "—";
-    return d.toLocaleDateString("pt-BR");
+    return d.toLocaleDateString("pt-PT");
   }
 
   function getAgeDays(order) {
@@ -753,6 +757,45 @@ Sincronizado Ao Vivo
       lng <= 180 &&
       !(lat === 0 && lng === 0)
     );
+  }
+
+  function normalizeOrderDoc(doc) {
+    const d = doc.data() || {};
+    const latVal = d.lat ?? d.latitude ?? d.coordLat ?? null;
+    const lngVal = d.lng ?? d.longitude ?? d.lon ?? d.coordLng ?? null;
+
+    return {
+      id: doc.id,
+      osProject: d.osProject ?? d.os ?? d.projeto ?? d.numeroOs ?? d.ordem ?? doc.id,
+      origem: d.origem ?? d.origin ?? "OSM",
+      category: String(d.category ?? d.categoria ?? "OUTROS").toUpperCase(),
+      equipeSugerida: d.equipeSugerida ?? d.equipe ?? d.team ?? "Não definida",
+      alimentador: d.alimentador ?? d.circuito ?? d.feeder ?? "",
+      pontoEletrico: d.pontoEletrico ?? d.ponto ?? d.pt ?? "",
+      orderDate: d.orderDate ?? d.data ?? d.dataOrdem ?? d.createdAt ?? "",
+      scheduledDate: d.scheduledDate ?? d.dataProgramacao ?? "",
+      status: String(d.status ?? "PENDENTE").toUpperCase(),
+      urgencia: d.urgencia ?? d.urgência ?? d.prioridade ?? "Não Avaliada",
+      lat: latVal !== "" && latVal !== null && latVal !== undefined ? Number(latVal) : null,
+      lng: lngVal !== "" && lngVal !== null && lngVal !== undefined ? Number(lngVal) : null,
+      description: d.description ?? d.descricao ?? d.descrição ?? d.obs ?? "",
+      fiscalizarObs: d.fiscalizarObs ?? d.observacaoFiscalizacao ?? "",
+      fiscalizadaAt: d.fiscalizadaAt ?? null,
+      photoBase64: d.photoBase64 ?? d.foto ?? null,
+      checklist: d.checklist ?? null,
+      createdAt: d.createdAt ?? null
+    };
+  }
+
+  function getOrdersCollectionRef(user) {
+    if (!db) return null;
+    const targetUserId = LEGACY_USER_DOC_ID || (user && user.uid);
+    return db
+      .collection("artifacts")
+      .doc(ARTIFACT_APP_ID)
+      .collection("users")
+      .doc(targetUserId)
+      .collection(ORDERS_SUBCOLLECTION);
   }
 
   function updateSyncBadge(text, mode = "syncing") {
@@ -801,7 +844,7 @@ Sincronizado Ao Vivo
     applyTheme(!isCurrentlyDark);
   };
 
-  // 5. AUTENTICAÇÃO GOOGLE (COMPATÍVEL COM TELEMÓVEL) & FIRESTORE REALTIME
+  // 5. AUTENTICAÇÃO GOOGLE & FIRESTORE REALTIME
   window.handleAuthAction = async function () {
     if (!firebaseReady || !auth) {
       showToast("Firebase não inicializado. Verifique a ligação ou o domínio.", "error");
@@ -829,7 +872,7 @@ Sincronizado Ao Vivo
 
       try {
         await auth.signInWithPopup(provider);
-        showToast("Login realizado com sucesso!", "success");
+        showToast("Sessão iniciada com sucesso!", "success");
       } catch (popupErr) {
         const fallbackCodes = [
           "auth/popup-blocked",
@@ -870,7 +913,7 @@ Sincronizado Ao Vivo
             <span>🔑</span> <span id="userAuthBtnText">Entrar com Google</span>
           </button>`;
       }
-      updateSyncBadge("🔒 Aguardando login", "syncing");
+      updateSyncBadge("🔒 A aguardar login", "syncing");
       return;
     }
 
@@ -880,7 +923,7 @@ Sincronizado Ao Vivo
       mobileNav.classList.add("flex");
     }
 
-    const displayName = state.user.displayName || state.user.email || "Usuário";
+    const displayName = state.user.displayName || state.user.email || "Utilizador";
     const firstName = displayName.split(" ")[0];
     const photoUrl = state.user.photoURL;
 
@@ -893,50 +936,49 @@ Sincronizado Ao Vivo
               : ""
           }
           <span class="text-xs font-bold text-slate-700 dark:text-slate-200 hidden lg:inline max-w-[140px] truncate">${escapeHtml(firstName)}</span>
-          <button type="button" onclick="window.handleAuthAction()" id="userAuthBtn" class="px-3 py-2 rounded-xl text-xs font-bold bg-slate-200 hover:bg-slate-300 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 transition-all flex items-center gap-1.5" title="Sair da conta">
+          <button type="button" onclick="window.handleAuthAction()" id="userAuthBtn" class="px-3 py-2 rounded-xl text-xs font-bold bg-slate-200 hover:bg-slate-300 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 transition-all flex items-center gap-1.5" title="Terminar sessão">
             <span>🚪</span> <span class="hidden sm:inline">Sair</span>
           </button>
         </div>`;
     }
 
     window.switchTab(state.activeTab);
-    subscribeToOrders();
+    subscribeToOrders(state.user);
   }
 
-  function subscribeToOrders() {
+  function subscribeToOrders(user) {
     if (!db) return;
     if (state.unsubscribeOrders) {
       state.unsubscribeOrders();
       state.unsubscribeOrders = null;
     }
 
-    updateSyncBadge("🔄 Sincronizando...", "syncing");
+    const colRef = getOrdersCollectionRef(user);
+    state.activeCollectionRef = colRef;
+    if (!colRef) return;
 
-    state.unsubscribeOrders = db
-      .collection(COLLECTION_NAME)
-      .onSnapshot(
-        (snapshot) => {
-          state.orders = snapshot.docs.map((doc) => ({
-            id: doc.id,
-            ...doc.data()
-          }));
+    updateSyncBadge("🔄 A sincronizar...", "syncing");
 
-          const activeIds = new Set(
-            state.orders.filter((o) => o.status !== "CONCLUÍDO").map((o) => o.id)
-          );
-          for (const id of state.selectedIds) {
-            if (!activeIds.has(id)) state.selectedIds.delete(id);
-          }
+    state.unsubscribeOrders = colRef.onSnapshot(
+      (snapshot) => {
+        state.orders = snapshot.docs.map(normalizeOrderDoc);
 
-          updateSyncBadge("🟢 Ao Vivo", "online");
-          refreshAllViews();
-        },
-        (error) => {
-          console.error("Firestore error:", error);
-          updateSyncBadge("⚠️ Erro Sync", "error");
-          showToast("Erro ao sincronizar ordens: " + error.message, "error");
+        const activeIds = new Set(
+          state.orders.filter((o) => o.status !== "CONCLUÍDO").map((o) => o.id)
+        );
+        for (const id of state.selectedIds) {
+          if (!activeIds.has(id)) state.selectedIds.delete(id);
         }
-      );
+
+        updateSyncBadge("🟢 Ao Vivo", "online");
+        refreshAllViews();
+      },
+      (error) => {
+        console.error("Firestore error:", error);
+        updateSyncBadge("⚠️ Erro Sync", "error");
+        showToast("Erro ao sincronizar ordens: " + error.message, "error");
+      }
+    );
   }
 
   // 6. NAVEGAÇÃO ENTRE ABAS
@@ -1408,7 +1450,7 @@ Sincronizado Ao Vivo
     if (infoEl) {
       const showStart = totalItems === 0 ? 0 : startIdx + 1;
       const showEnd = Math.min(totalItems, startIdx + pageItems.length);
-      infoEl.textContent = `Mostrando ${showStart}–${showEnd} de ${totalItems} (Pág. ${state.currentPage}/${totalPages})`;
+      infoEl.textContent = `A mostrar ${showStart}–${showEnd} de ${totalItems} (Pág. ${state.currentPage}/${totalPages})`;
     }
     if (prevBtn) prevBtn.disabled = state.currentPage <= 1;
     if (nextBtn) nextBtn.disabled = state.currentPage >= totalPages;
@@ -1439,7 +1481,7 @@ Sincronizado Ao Vivo
 
           <div class="text-[11px] text-slate-500 dark:text-slate-400 space-y-0.5">
             <div><b>Ponto:</b> ${escapeHtml(o.pontoEletrico || "—")} • <b>Alimentador:</b> ${escapeHtml(o.alimentador || "—")}</div>
-            <div><b>Equipe:</b> ${escapeHtml(o.equipeSugerida || "Não definida")} • <b>Data:</b> ${formatDateBR(o.orderDate)}</div>
+            <div><b>Equipa:</b> ${escapeHtml(o.equipeSugerida || "Não definida")} • <b>Data:</b> ${formatDateBR(o.orderDate)}</div>
             ${o.scheduledDate ? `<div class="text-indigo-600 dark:text-indigo-400 font-semibold"><b>Programado para:</b> ${formatDateBR(o.scheduledDate)}</div>` : ""}
           </div>
 
@@ -1448,7 +1490,7 @@ Sincronizado Ao Vivo
 
         <div class="pt-2 border-t border-slate-100 dark:border-slate-800 flex items-center justify-between gap-2">
           <button type="button" onclick="window.openFiscalizarModal('${escapeHtml(o.id)}')" class="flex-1 py-2 px-3 rounded-xl bg-amber-500 hover:bg-amber-600 text-slate-950 font-black text-xs transition-all">🔍 Fiscalizar</button>
-          <button type="button" onclick="window.deleteOrder('${escapeHtml(o.id)}')" title="Excluir ordem" class="py-2 px-3 rounded-xl bg-red-500/10 hover:bg-red-500/20 text-red-600 dark:text-red-400 font-bold text-xs transition-all">🗑️</button>
+          <button type="button" onclick="window.deleteOrder('${escapeHtml(o.id)}')" title="Eliminar ordem" class="py-2 px-3 rounded-xl bg-red-500/10 hover:bg-red-500/20 text-red-600 dark:text-red-400 font-bold text-xs transition-all">🗑️</button>
         </div>
       </div>`;
   }
@@ -1472,7 +1514,7 @@ Sincronizado Ao Vivo
               <span class="text-[11px] font-semibold ${gpsOk ? "text-emerald-600 dark:text-emerald-400" : "text-amber-600 dark:text-amber-400"}">${gpsOk ? "📍 GPS" : "⚠️ Sem GPS"}</span>
             </div>
             <div class="text-[11px] text-slate-500 dark:text-slate-400 truncate">
-              <b>Ponto:</b> ${escapeHtml(o.pontoEletrico || "—")} • <b>Alimentador:</b> ${escapeHtml(o.alimentador || "—")} • <b>Equipe:</b> ${escapeHtml(o.equipeSugerida || "Não definida")} • <b>Data:</b> ${formatDateBR(o.orderDate)}
+              <b>Ponto:</b> ${escapeHtml(o.pontoEletrico || "—")} • <b>Alimentador:</b> ${escapeHtml(o.alimentador || "—")} • <b>Equipa:</b> ${escapeHtml(o.equipeSugerida || "Não definida")} • <b>Data:</b> ${formatDateBR(o.orderDate)}
               ${o.description ? ` • <span>${escapeHtml(o.description)}</span>` : ""}
             </div>
           </div>
@@ -1480,21 +1522,21 @@ Sincronizado Ao Vivo
 
         <div class="flex items-center gap-2 shrink-0 self-end sm:self-center">
           <button type="button" onclick="window.openFiscalizarModal('${escapeHtml(o.id)}')" class="px-3.5 py-2 rounded-xl bg-amber-500 hover:bg-amber-600 text-slate-950 font-black text-xs transition-all">🔍 Fiscalizar</button>
-          <button type="button" onclick="window.deleteOrder('${escapeHtml(o.id)}')" title="Excluir ordem" class="px-3 py-2 rounded-xl bg-red-500/10 hover:bg-red-500/20 text-red-600 dark:text-red-400 font-bold text-xs transition-all">🗑️</button>
+          <button type="button" onclick="window.deleteOrder('${escapeHtml(o.id)}')" title="Eliminar ordem" class="px-3 py-2 rounded-xl bg-red-500/10 hover:bg-red-500/20 text-red-600 dark:text-red-400 font-bold text-xs transition-all">🗑️</button>
         </div>
       </div>`;
   }
 
   window.deleteOrder = async function (orderId) {
-    if (!orderId || !db) return;
-    if (!confirm("Deseja realmente excluir esta ordem de serviço?")) return;
+    if (!orderId || !state.activeCollectionRef) return;
+    if (!confirm("Deseja realmente eliminar esta ordem de serviço?")) return;
     try {
-      await db.collection(COLLECTION_NAME).doc(orderId).delete();
+      await state.activeCollectionRef.doc(orderId).delete();
       state.selectedIds.delete(orderId);
       updateSelectedCountBadge();
-      showToast("Ordem excluída.", "success");
+      showToast("Ordem eliminada.", "success");
     } catch (err) {
-      showToast("Erro ao excluir: " + err.message, "error");
+      showToast("Erro ao eliminar: " + err.message, "error");
     }
   };
 
@@ -1561,9 +1603,9 @@ Sincronizado Ao Vivo
   };
 
   window.reopenOrder = async function (orderId) {
-    if (!db) return;
+    if (!state.activeCollectionRef) return;
     try {
-      await db.collection(COLLECTION_NAME).doc(orderId).update({
+      await state.activeCollectionRef.doc(orderId).update({
         status: "PENDENTE",
         updatedAt: firebase.firestore.FieldValue.serverTimestamp()
       });
@@ -1760,7 +1802,7 @@ Sincronizado Ao Vivo
         onClick: (_e, elements) => {
           if (!elements.length) return;
           const lbl = eqLabels[elements[0].index];
-          window.filterByDashboard("equipe", lbl, `Equipe: ${lbl}`);
+          window.filterByDashboard("equipe", lbl, `Equipa: ${lbl}`);
         }
       }
     });
@@ -1779,7 +1821,7 @@ Sincronizado Ao Vivo
       showToast("Geolocalização não suportada neste navegador.", "error");
       return;
     }
-    showToast("Obtendo localização GPS...", "info");
+    showToast("A obter localização GPS...", "info");
     navigator.geolocation.getCurrentPosition(
       (pos) => {
         const latEl = document.getElementById("lat");
@@ -1797,8 +1839,8 @@ Sincronizado Ao Vivo
 
   window.handleCreateOrder = async function (event) {
     event.preventDefault();
-    if (!state.user || !db) {
-      showToast("Faça login para cadastrar uma ordem.", "warn");
+    if (!state.user || !state.activeCollectionRef) {
+      showToast("Inicie sessão para registar uma ordem.", "warn");
       return;
     }
 
@@ -1846,7 +1888,7 @@ Sincronizado Ao Vivo
     if (btn) btn.disabled = true;
 
     try {
-      await db.collection(COLLECTION_NAME).add({
+      await state.activeCollectionRef.add({
         osProject,
         origem,
         category,
@@ -1870,10 +1912,10 @@ Sincronizado Ao Vivo
       event.target.reset();
       document.getElementById("orderDate").value = new Date().toISOString().split("T")[0];
       window.toggleCreateScheduledFields();
-      showToast("Ordem de serviço cadastrada com sucesso!", "success");
+      showToast("Ordem de serviço registada com sucesso!", "success");
       window.switchTab("list");
     } catch (err) {
-      showToast("Erro ao salvar ordem: " + err.message, "error");
+      showToast("Erro ao guardar ordem: " + err.message, "error");
     } finally {
       if (btn) btn.disabled = false;
     }
@@ -1956,7 +1998,7 @@ Sincronizado Ao Vivo
     const statusDiv = document.getElementById("photoCompressStatus");
     const preview = document.getElementById("fiscalizarPhotoPreview");
     if (statusDiv) {
-      statusDiv.textContent = "⌛ Processando e otimizando imagem...";
+      statusDiv.textContent = "⌛ A processar e otimizar imagem...";
       statusDiv.classList.remove("hidden");
     }
 
@@ -2019,7 +2061,7 @@ Sincronizado Ao Vivo
   };
 
   window.saveFiscalizar = async function () {
-    if (!state.editingOrderId || !db) return;
+    if (!state.editingOrderId || !state.activeCollectionRef) return;
 
     const newStatus = document.getElementById("fiscalizarStatusSelect")?.value || "PENDENTE";
     const scheduledDate =
@@ -2061,11 +2103,11 @@ Sincronizado Ao Vivo
         payload.photoBase64 = state.fiscalizarPhotoBase64;
       }
 
-      await db.collection(COLLECTION_NAME).doc(state.editingOrderId).update(payload);
-      showToast("Vistoria salva com sucesso!", "success");
+      await state.activeCollectionRef.doc(state.editingOrderId).update(payload);
+      showToast("Vistoria guardada com sucesso!", "success");
       window.closeFiscalizarModal();
     } catch (err) {
-      showToast("Erro ao salvar vistoria: " + err.message, "error");
+      showToast("Erro ao guardar vistoria: " + err.message, "error");
     } finally {
       if (btn) btn.disabled = false;
     }
@@ -2075,8 +2117,8 @@ Sincronizado Ao Vivo
   window.processExcelImport = function (event) {
     const file = event.target.files?.[0];
     if (!file) return;
-    if (typeof XLSX === "undefined" || !db) {
-      showToast("Biblioteca de planilhas ou conexão indisponível.", "error");
+    if (typeof XLSX === "undefined" || !state.activeCollectionRef || !db) {
+      showToast("Biblioteca de folhas de cálculo ou ligação indisponível.", "error");
       return;
     }
 
@@ -2089,7 +2131,7 @@ Sincronizado Ao Vivo
         const rows = XLSX.utils.sheet_to_json(firstSheet, { defval: "" });
 
         if (!rows.length) {
-          showToast("A planilha está vazia.", "warn");
+          showToast("A folha de cálculo está vazia.", "warn");
           return;
         }
 
@@ -2118,12 +2160,12 @@ Sincronizado Ao Vivo
           const latNum = latStr !== "" ? Number(latStr) : null;
           const lngNum = lngStr !== "" ? Number(lngStr) : null;
 
-          const docRef = db.collection(COLLECTION_NAME).doc();
+          const docRef = state.activeCollectionRef.doc();
           batch.set(docRef, {
             osProject: osProject || `IMPORT-${importedCount + 1}`,
             origem: pick(row, ["origem"]) || "OSM",
             category: (pick(row, ["categoria", "category"]) || "OUTROS").toUpperCase(),
-            equipeSugerida: pick(row, ["equipe", "equipe sugerida"]) || "Não definida",
+            equipeSugerida: pick(row, ["equipa", "equipe", "equipe sugerida"]) || "Não definida",
             alimentador: pick(row, ["alimentador", "circuito", "sub"]),
             pontoEletrico,
             orderDate: pick(row, ["data", "data da ordem"]) || new Date().toISOString().split("T")[0],
@@ -2148,7 +2190,7 @@ Sincronizado Ao Vivo
         showToast(`${importedCount} ordem(ns) importada(s) com sucesso!`, "success");
         window.switchTab("list");
       } catch (err) {
-        showToast("Erro ao importar planilha: " + err.message, "error");
+        showToast("Erro ao importar folha de cálculo: " + err.message, "error");
       } finally {
         event.target.value = "";
       }
@@ -2168,7 +2210,7 @@ Sincronizado Ao Vivo
       "Categoria": o.category || "",
       "Status": o.status || "",
       "Urgência": o.urgencia || "Não Avaliada",
-      "Equipe Sugerida": o.equipeSugerida || "Não definida",
+      "Equipa Sugerida": o.equipeSugerida || "Não definida",
       "Alimentador": o.alimentador || "",
       "Ponto Elétrico": o.pontoEletrico || "",
       "Data da Ordem": formatDateBR(o.orderDate),
@@ -2190,7 +2232,7 @@ Sincronizado Ao Vivo
     XLSX.utils.book_append_sheet(wb, ws, "Demandas");
     const today = new Date().toISOString().split("T")[0];
     XLSX.writeFile(wb, `EletroGestao_Demandas_${today}.xlsx`);
-    showToast("Planilha Excel exportada!", "success");
+    showToast("Folha de cálculo Excel exportada!", "success");
   };
 
   // 13. INICIALIZAÇÃO
@@ -2217,6 +2259,7 @@ Sincronizado Ao Vivo
       if (!state.user && state.unsubscribeOrders) {
         state.unsubscribeOrders();
         state.unsubscribeOrders = null;
+        state.activeCollectionRef = null;
         state.orders = [];
       }
       renderAuthUI();

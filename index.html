@@ -1,614 +1,1559 @@
-<!DOCTYPE html>
-<html lang="pt-BR" class="dark">
-<head>
-<meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>EletroGestão | Sistema de Ordens de Manutenção</title>
+⌛ Processando e otimizando imagem...</div>
+<img id="fiscalizarPhotoPreview" alt="Prévia da foto da vistoria" class="hidden mt-2 w-full h-36 object-cover rounded-xl border border-slate-200 dark:border-slate-800">
+</div>
+<div>
+<label for="fiscalizarObsInput" class="block text-xs font-bold text-slate-600 dark:text-slate-300 uppercase mb-1">Observações da Fiscalização</label>
+<textarea id="fiscalizarObsInput" rows="3" placeholder="Detalhes da vistoria, materiais necessários, condições de acesso..." class="w-full bg-slate-100 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 text-slate-800 dark:text-slate-100 rounded-xl px-3 py-2 text-xs outline-none focus:ring-2 focus:ring-amber-500"></textarea>
+</div>
+</div>
+<div class="p-4 border-t border-slate-200 dark:border-slate-800 flex justify-end gap-2 bg-slate-50 dark:bg-slate-950">
+<button type="button" onclick="window.closeFiscalizarModal()" class="px-4 py-2 bg-slate-200 dark:bg-slate-800 text-slate-700 dark:text-slate-300 rounded-xl text-xs font-bold">Cancelar</button>
+<button type="button" id="saveFiscalizarBtn" onclick="window.saveFiscalizar()" class="px-4 py-2 bg-amber-500 hover:bg-amber-600 text-slate-950 font-black rounded-xl text-xs shadow-sm transition-all">Salvar Vistoria</button>
+</div>
+</div>
+</div>
 
-<!-- Manifest PWA -->
-<link rel="manifest" href="manifest.json">
-<meta name="theme-color" content="#f59e0b">
+<!-- TOAST CONTAINER -->
+<div id="toastContainer" class="fixed bottom-4 right-4 z-[60] flex flex-col gap-2 max-w-sm w-full pointer-events-none"></div>
 
-<!-- Tailwind CSS -->
-<script src="https://cdn.tailwindcss.com/3.4.1"></script>
 <script>
-tailwind.config = {
-darkMode: 'class',
-theme: {
-extend: {
-colors: {
-brand: {
-50: '#fffbe1',
-100: '#fef3c7',
-400: '#fbbf24',
-500: '#f59e0b',
-600: '#d97706',
-}
-}
-}
-}
-}
+(() => {
+  // 1. CONFIGURAÇÃO DO FIREBASE (SUBSTITUA PELAS CREDENCIAIS DO SEU PROJETO)
+  const firebaseConfig = {
+    apiKey: "SUA_API_KEY",
+    authDomain: "SEU_PROJETO.firebaseapp.com",
+    projectId: "SEU_PROJETO_ID",
+    storageBucket: "SEU_PROJETO.appspot.com",
+    messagingSenderId: "SEU_SENDER_ID",
+    appId: "SEU_APP_ID"
+  };
+
+  if (!firebase.apps.length) {
+    firebase.initializeApp(firebaseConfig);
+  }
+  const auth = firebase.auth();
+  const db = firebase.firestore();
+  const COLLECTION_NAME = "ordens_servico";
+
+  // 2. ESTADO GLOBAL DA APLICAÇÃO
+  const state = {
+    user: null,
+    orders: [],
+    selectedIds: new Set(),
+    activeTab: "list",
+    listViewMode: "rowlist",
+    currentPage: 1,
+    pageSize: 12,
+    dashFilter: null,
+    unsubscribeOrders: null,
+    map: null,
+    clusterGroup: null,
+    charts: {
+      status: null,
+      urgencia: null,
+      category: null,
+      equipe: null
+    },
+    editingOrderId: null,
+    fiscalizarPhotoBase64: null
+  };
+
+  // 3. UTILITÁRIOS E FEEDBACK VISUAL
+  function showToast(message, type = "info") {
+    const container = document.getElementById("toastContainer");
+    if (!container) return;
+    const styles = {
+      success: "bg-emerald-600 text-white border-emerald-500",
+      error: "bg-red-600 text-white border-red-500",
+      warn: "bg-amber-500 text-slate-950 border-amber-400",
+      info: "bg-slate-900 dark:bg-slate-800 text-white border-slate-700"
+    };
+    const toast = document.createElement("div");
+    toast.className = `pointer-events-auto px-4 py-3 rounded-2xl border shadow-xl text-xs font-bold flex items-center justify-between gap-3 transition-all ${styles[type] || styles.info}`;
+    toast.innerHTML = `<span>${escapeHtml(message)}</span><button type="button" class="opacity-75 hover:opacity-100 font-black" onclick="this.parentElement.remove()">✕</button>`;
+    container.appendChild(toast);
+    setTimeout(() => {
+      if (toast.parentElement) toast.remove();
+    }, 4000);
+  }
+
+  function escapeHtml(str) {
+    if (str === null || str === undefined) return "";
+    return String(str)
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;")
+      .replace(/'/g, "&#039;");
+  }
+
+  function parseDateValue(val) {
+    if (!val) return null;
+    if (val.toDate && typeof val.toDate === "function") return val.toDate();
+    if (val instanceof Date) return isNaN(val.getTime()) ? null : val;
+    const str = String(val).trim();
+    if (/^\d{4}-\d{2}-\d{2}$/.test(str)) {
+      const [y, m, d] = str.split("-").map(Number);
+      return new Date(y, m - 1, d);
+    }
+    const parsed = new Date(str);
+    return isNaN(parsed.getTime()) ? null : parsed;
+  }
+
+  function formatDateBR(val) {
+    const d = parseDateValue(val);
+    if (!d) return "—";
+    return d.toLocaleDateString("pt-BR");
+  }
+
+  function getAgeDays(order) {
+    const base = parseDateValue(order.orderDate) || parseDateValue(order.createdAt);
+    if (!base) return 0;
+    const diffMs = Date.now() - base.getTime();
+    return Math.max(0, Math.floor(diffMs / (1000 * 60 * 60 * 24)));
+  }
+
+  function hasValidCoords(order) {
+    const lat = Number(order.lat);
+    const lng = Number(order.lng);
+    return (
+      !Number.isNaN(lat) &&
+      !Number.isNaN(lng) &&
+      lat >= -90 &&
+      lat <= 90 &&
+      lng >= -180 &&
+      lng <= 180 &&
+      !(lat === 0 && lng === 0)
+    );
+  }
+
+  function updateSyncBadge(text, mode = "syncing") {
+    const badge = document.getElementById("syncStatusBadge");
+    if (!badge) return;
+    badge.textContent = text;
+    badge.className = "text-[10px] font-bold px-2.5 py-0.5 rounded-full border ";
+    if (mode === "online") {
+      badge.className += "bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border-emerald-500/20";
+    } else if (mode === "error") {
+      badge.className += "bg-red-500/10 text-red-600 dark:text-red-400 border-red-500/20";
+    } else {
+      badge.className += "bg-amber-500/10 text-amber-600 dark:text-amber-400 border-amber-500/20";
+    }
+  }
+
+  // 4. TEMA CLARO / ESCURO
+  function applyTheme(isDark) {
+    const html = document.documentElement;
+    if (isDark) {
+      html.classList.add("dark");
+    } else {
+      html.classList.remove("dark");
+    }
+    localStorage.setItem("eletrogestao_theme", isDark ? "dark" : "light");
+
+    const icon = document.getElementById("themeToggleIcon");
+    const text = document.getElementById("themeToggleText");
+    if (icon) icon.textContent = isDark ? "☀️" : "🌙";
+    if (text) text.textContent = isDark ? "Modo Claro" : "Modo Escuro";
+
+    if (state.activeTab === "dashboard" && state.user) {
+      renderDashboard();
+    }
+  }
+
+  window.toggleTheme = function () {
+    const isCurrentlyDark = document.documentElement.classList.contains("dark");
+    applyTheme(!isCurrentlyDark);
+  };
+
+  // 5. AUTENTICAÇÃO GOOGLE & FIRESTORE REALTIME
+  window.handleAuthAction = async function () {
+    if (state.user) {
+      try {
+        await auth.signOut();
+        showToast("Sessão encerrada.", "info");
+      } catch (err) {
+        showToast("Erro ao sair: " + err.message, "error");
+      }
+      return;
+    }
+
+    const provider = new firebase.auth.GoogleAuthProvider();
+    provider.setCustomParameters({ prompt: "select_account" });
+    try {
+      await auth.signInWithPopup(provider);
+      showToast("Login realizado com sucesso!", "success");
+    } catch (err) {
+      if (err.code === "auth/popup-blocked" || err.code === "auth/operation-not-supported-in-this-environment") {
+        await auth.signInWithRedirect(provider);
+      } else if (err.code !== "auth/popup-closed-by-user") {
+        showToast("Falha na autenticação: " + err.message, "error");
+      }
+    }
+  };
+
+  function renderAuthUI() {
+    const loggedOutView = document.getElementById("loggedOutView");
+    const mobileNav = document.getElementById("mobileNav");
+    const userInfoArea = document.getElementById("userInfoArea");
+
+    if (!state.user) {
+      if (loggedOutView) loggedOutView.classList.remove("hidden");
+      document.querySelectorAll(".tab-content").forEach((el) => el.classList.add("hidden"));
+      if (mobileNav) {
+        mobileNav.classList.add("hidden");
+        mobileNav.classList.remove("flex");
+      }
+      if (userInfoArea) {
+        userInfoArea.innerHTML = `
+          <button onclick="window.handleAuthAction()" id="userAuthBtn" class="px-4 py-2 rounded-xl text-xs font-bold bg-amber-500 hover:bg-amber-600 text-slate-950 transition-all flex items-center gap-2 shadow-sm hover:shadow-amber-500/20 justify-center">
+            <span>🔑</span> <span id="userAuthBtnText">Entrar com Google</span>
+          </button>`;
+      }
+      updateSyncBadge("🔒 Aguardando login", "syncing");
+      return;
+    }
+
+    if (loggedOutView) loggedOutView.classList.add("hidden");
+    if (mobileNav) {
+      mobileNav.classList.remove("hidden");
+      mobileNav.classList.add("flex");
+    }
+
+    const displayName = state.user.displayName || state.user.email || "Usuário";
+    const firstName = displayName.split(" ")[0];
+    const photoUrl = state.user.photoURL;
+
+    if (userInfoArea) {
+      userInfoArea.innerHTML = `
+        <div class="flex items-center gap-2">
+          ${
+            photoUrl
+              ? `<img src="${escapeHtml(photoUrl)}" alt="${escapeHtml(displayName)}" class="w-8 h-8 rounded-full border border-amber-500/40 object-cover hidden sm:block">`
+              : ""
+          }
+          <span class="text-xs font-bold text-slate-700 dark:text-slate-200 hidden lg:inline max-w-[140px] truncate">${escapeHtml(firstName)}</span>
+          <button onclick="window.handleAuthAction()" id="userAuthBtn" class="px-3 py-2 rounded-xl text-xs font-bold bg-slate-200 hover:bg-slate-300 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 transition-all flex items-center gap-1.5" title="Sair da conta">
+            <span>🚪</span> <span class="hidden sm:inline">Sair</span>
+          </button>
+        </div>`;
+    }
+
+    window.switchTab(state.activeTab);
+    subscribeToOrders();
+  }
+
+  function subscribeToOrders() {
+    if (state.unsubscribeOrders) {
+      state.unsubscribeOrders();
+      state.unsubscribeOrders = null;
+    }
+
+    updateSyncBadge("🔄 Sincronizando...", "syncing");
+
+    state.unsubscribeOrders = db
+      .collection(COLLECTION_NAME)
+      .onSnapshot(
+        (snapshot) => {
+          state.orders = snapshot.docs.map((doc) => ({
+            id: doc.id,
+            ...doc.data()
+          }));
+
+          // Remove seleções de ordens que não existem mais ou foram concluídas
+          const activeIds = new Set(
+            state.orders.filter((o) => o.status !== "CONCLUÍDO").map((o) => o.id)
+          );
+          for (const id of state.selectedIds) {
+            if (!activeIds.has(id)) state.selectedIds.delete(id);
+          }
+
+          updateSyncBadge("🟢 Ao Vivo", "online");
+          refreshAllViews();
+        },
+        (error) => {
+          console.error("Firestore error:", error);
+          updateSyncBadge("⚠️ Erro Sync", "error");
+          showToast("Erro ao sincronizar ordens: " + error.message, "error");
+        }
+      );
+  }
+
+  // 6. NAVEGAÇÃO ENTRE ABAS
+  window.switchTab = function (tabName) {
+    if (!state.user) return;
+    state.activeTab = tabName;
+
+    const tabs = ["map", "list", "dashboard", "new"];
+    tabs.forEach((t) => {
+      const content = document.getElementById(`tab-${t}`);
+      if (content) content.classList.toggle("hidden", t !== tabName);
+
+      const deskBtn = document.getElementById(`nav-${t}`);
+      if (deskBtn) {
+        if (t === tabName) {
+          deskBtn.className =
+            "nav-btn px-4 py-2 rounded-xl text-xs font-bold transition-all text-amber-600 dark:text-amber-400 bg-white dark:bg-slate-800 shadow-sm flex items-center gap-2 justify-center";
+        } else {
+          deskBtn.className =
+            "nav-btn px-4 py-2 rounded-xl text-xs font-bold transition-all text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200 flex items-center gap-2 justify-center";
+        }
+      }
+
+      const mobBtn = document.getElementById(`mnav-${t}`);
+      if (mobBtn) {
+        if (t === tabName) {
+          mobBtn.className =
+            "py-1.5 px-3 text-amber-600 dark:text-amber-400 font-bold rounded-xl bg-slate-100 dark:bg-slate-900 text-center";
+        } else {
+          mobBtn.className =
+            "py-1.5 px-3 text-slate-600 dark:text-slate-400 rounded-xl text-center";
+        }
+      }
+    });
+
+    if (tabName === "map") {
+      initMapIfNeeded();
+      window.renderMap();
+      setTimeout(() => {
+        if (state.map) state.map.invalidateSize();
+      }, 150);
+    } else if (tabName === "list") {
+      renderOrdersList();
+    } else if (tabName === "dashboard") {
+      renderDashboard();
+    } else if (tabName === "new") {
+      const orderDateEl = document.getElementById("orderDate");
+      if (orderDateEl && !orderDateEl.value) {
+        orderDateEl.value = new Date().toISOString().split("T")[0];
+      }
+      window.toggleCreateScheduledFields();
+    }
+  };
+
+  function refreshAllViews() {
+    const activeOrders = state.orders.filter((o) => o.status !== "CONCLUÍDO");
+    const archivedOrders = state.orders.filter((o) => o.status === "CONCLUÍDO");
+
+    const navCount = document.getElementById("navDemandCount");
+    if (navCount) navCount.textContent = String(activeOrders.length);
+
+    const archBadge = document.getElementById("archivedCountBadge");
+    if (archBadge) archBadge.textContent = String(archivedOrders.length);
+
+    updateSelectedCountBadge();
+
+    if (state.activeTab === "list") renderOrdersList();
+    if (state.activeTab === "map") window.renderMap();
+    if (state.activeTab === "dashboard") renderDashboard();
+  }
+
+  function updateSelectedCountBadge() {
+    const badge = document.getElementById("selectedCountBadge");
+    if (badge) badge.textContent = String(state.selectedIds.size);
+  }
+
+  // 7. MAPA INTERATIVO (LEAFLET + MARKERCLUSTER)
+  function initMapIfNeeded() {
+    if (state.map) return;
+    const mapContainer = document.getElementById("map");
+    if (!mapContainer || typeof L === "undefined") return;
+
+    // Padrão centrado em Maricá / RJ, ajustado automaticamente aos pontos existentes
+    state.map = L.map("map", { zoomControl: true }).setView([-22.919, -42.818], 12);
+
+    L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
+      attribution: "&copy; OpenStreetMap contributors",
+      maxZoom: 19
+    }).addTo(state.map);
+
+    if (typeof L.markerClusterGroup === "function") {
+      state.clusterGroup = L.markerClusterGroup();
+      state.map.addLayer(state.clusterGroup);
+    } else {
+      state.clusterGroup = L.layerGroup().addTo(state.map);
+    }
+  }
+
+  function getUrgencyBadgeClass(urgencia) {
+    switch (urgencia) {
+      case "Emergência":
+        return "bg-red-500/15 text-red-600 dark:text-red-400 border-red-500/30";
+      case "Alta":
+        return "bg-orange-500/15 text-orange-600 dark:text-orange-400 border-orange-500/30";
+      case "Média":
+        return "bg-amber-500/15 text-amber-600 dark:text-amber-400 border-amber-500/30";
+      case "Baixa":
+        return "bg-sky-500/15 text-sky-600 dark:text-sky-400 border-sky-500/30";
+      default:
+        return "bg-slate-500/15 text-slate-600 dark:text-slate-400 border-slate-500/30";
+    }
+  }
+
+  function getStatusBadgeClass(status) {
+    switch (status) {
+      case "CONCLUÍDO":
+        return "bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 border-emerald-500/30";
+      case "PROGRAMADO":
+        return "bg-indigo-500/15 text-indigo-600 dark:text-indigo-400 border-indigo-500/30";
+      case "PARCIAL":
+        return "bg-amber-500/15 text-amber-600 dark:text-amber-400 border-amber-500/30";
+      default:
+        return "bg-rose-500/15 text-rose-600 dark:text-rose-400 border-rose-500/30";
+    }
+  }
+
+  window.renderMap = function () {
+    if (!state.user) return;
+    initMapIfNeeded();
+    if (!state.map || !state.clusterGroup) return;
+
+    const catFilter = document.getElementById("mapFilterCategory")?.value || "";
+    const statusFilter = document.getElementById("mapFilterStatus")?.value || "";
+
+    const activeOrders = state.orders.filter((o) => o.status !== "CONCLUÍDO");
+    const filteredActive = activeOrders.filter((o) => {
+      if (catFilter && o.category !== catFilter) return false;
+      if (statusFilter && o.status !== statusFilter) return false;
+      return true;
+    });
+
+    const mappedOrders = filteredActive.filter(hasValidCoords);
+    const unmappedOrders = filteredActive.filter((o) => !hasValidCoords(o));
+
+    const mapCounter = document.getElementById("mapCounter");
+    if (mapCounter) mapCounter.textContent = String(mappedOrders.length);
+
+    const unmappedBtn = document.getElementById("unmappedBtn");
+    const unmappedBadge = document.getElementById("unmappedCountBadge");
+    if (unmappedBtn && unmappedBadge) {
+      if (unmappedOrders.length > 0) {
+        unmappedBtn.classList.remove("hidden");
+        unmappedBadge.textContent = String(unmappedOrders.length);
+      } else {
+        unmappedBtn.classList.add("hidden");
+      }
+    }
+
+    state.clusterGroup.clearLayers();
+    const bounds = [];
+
+    mappedOrders.forEach((order) => {
+      const lat = Number(order.lat);
+      const lng = Number(order.lng);
+      bounds.push([lat, lng]);
+
+      const markerColor =
+        order.urgencia === "Emergência"
+          ? "#ef4444"
+          : order.urgencia === "Alta"
+          ? "#f97316"
+          : order.status === "PROGRAMADO"
+          ? "#6366f1"
+          : "#f59e0b";
+
+      const marker = L.circleMarker([lat, lng], {
+        radius: 9,
+        fillColor: markerColor,
+        color: "#0f172a",
+        weight: 2,
+        opacity: 1,
+        fillOpacity: 0.9
+      });
+
+      const photoHtml = order.photoBase64
+        ? `<img src="${escapeHtml(order.photoBase64)}" alt="Vistoria" class="w-full h-24 object-cover rounded-lg mb-2">`
+        : "";
+
+      const popupContent = `
+        <div class="min-w-[210px] space-y-1.5 text-xs">
+          ${photoHtml}
+          <div class="flex items-center justify-between gap-2">
+            <strong class="text-sm font-black">${escapeHtml(order.osProject || "Sem OS")}</strong>
+            <span class="px-2 py-0.5 rounded-full text-[10px] font-bold border ${getStatusBadgeClass(order.status)}">${escapeHtml(order.status || "PENDENTE")}</span>
+          </div>
+          <div class="text-[11px] opacity-80">
+            <div><b>Categoria:</b> ${escapeHtml(order.category || "—")} | <b>Ponto:</b> ${escapeHtml(order.pontoEletrico || "—")}</div>
+            <div><b>Alimentador:</b> ${escapeHtml(order.alimentador || "—")} | <b>Idade:</b> ${getAgeDays(order)}d</div>
+          </div>
+          ${order.description ? `<p class="text-[11px] opacity-90 line-clamp-2">${escapeHtml(order.description)}</p>` : ""}
+          <div class="pt-1.5 flex items-center justify-between gap-2 border-t border-slate-200/30">
+            <button type="button" onclick="window.openFiscalizarModal('${escapeHtml(order.id)}')" class="px-2.5 py-1 rounded-lg bg-amber-500 text-slate-950 font-black text-[11px]">Fiscalizar</button>
+            <button type="button" onclick="window.toggleSelectOrder('${escapeHtml(order.id)}')" class="px-2.5 py-1 rounded-lg bg-slate-700 text-white font-bold text-[11px]">${state.selectedIds.has(order.id) ? "✓ Na Rota" : "+ Rota"}</button>
+          </div>
+        </div>
+      `;
+
+      marker.bindPopup(popupContent);
+      state.clusterGroup.addLayer(marker);
+    });
+
+    if (bounds.length > 0) {
+      state.map.fitBounds(bounds, { padding: [35, 35], maxZoom: 16 });
+    }
+  };
+
+  window.openUnmappedModal = function () {
+    const catFilter = document.getElementById("mapFilterCategory")?.value || "";
+    const statusFilter = document.getElementById("mapFilterStatus")?.value || "";
+
+    const unmapped = state.orders.filter((o) => {
+      if (o.status === "CONCLUÍDO") return false;
+      if (catFilter && o.category !== catFilter) return false;
+      if (statusFilter && o.status !== statusFilter) return false;
+      return !hasValidCoords(o);
+    });
+
+    const listEl = document.getElementById("unmappedModalList");
+    if (listEl) {
+      if (!unmapped.length) {
+        listEl.innerHTML = `<p class="text-xs text-slate-500">Nenhuma ordem sem GPS para o filtro atual.</p>`;
+      } else {
+        listEl.innerHTML = unmapped
+          .map(
+            (o) => `
+          <div class="p-3 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 flex items-center justify-between gap-3">
+            <div>
+              <div class="text-xs font-black">${escapeHtml(o.osProject || "Sem OS")} <span class="text-[10px] font-bold text-amber-600">(${escapeHtml(o.category || "")})</span></div>
+              <div class="text-[11px] text-slate-500">Ponto: ${escapeHtml(o.pontoEletrico || "—")} • Alimentador: ${escapeHtml(o.alimentador || "—")}</div>
+            </div>
+            <button type="button" onclick="window.closeUnmappedModal(); window.openFiscalizarModal('${escapeHtml(o.id)}')" class="px-3 py-1.5 rounded-xl bg-amber-500 text-slate-950 text-xs font-bold">Fiscalizar</button>
+          </div>`
+          )
+          .join("");
+      }
+    }
+
+    document.getElementById("unmappedModal")?.classList.remove("hidden");
+  };
+
+  window.closeUnmappedModal = function () {
+    document.getElementById("unmappedModal")?.classList.add("hidden");
+  };
+
+  // 8. LISTA DE DEMANDAS, FILTROS, PAGINAÇÃO E ROTA
+  function getFilteredOrders() {
+    const search = (document.getElementById("searchInput")?.value || "").trim().toLowerCase();
+    const cat = document.getElementById("listFilterCategory")?.value || "";
+    const status = document.getElementById("listFilterStatus")?.value || "";
+    const sort = document.getElementById("listSortOrder")?.value || "recent";
+
+    let list = state.orders.filter((o) => o.status !== "CONCLUÍDO");
+
+    if (search) {
+      list = list.filter((o) => {
+        const hay = [
+          o.osProject,
+          o.pontoEletrico,
+          o.alimentador,
+          o.category,
+          o.origem,
+          o.description
+        ]
+          .filter(Boolean)
+          .join(" ")
+          .toLowerCase();
+        return hay.includes(search);
+      });
+    }
+
+    if (cat) {
+      list = list.filter((o) => o.category === cat);
+    }
+
+    if (status) {
+      list = list.filter((o) => o.status === status);
+    }
+
+    if (state.dashFilter) {
+      const { type, value } = state.dashFilter;
+      if (type === "pendentes") {
+        list = list.filter((o) => o.status === "PENDENTE");
+      } else if (type === "fiscalizadas") {
+        list = list.filter((o) => Boolean(o.fiscalizadaAt || o.urgencia || o.fiscalizarObs));
+      } else if (type === "emergencias") {
+        list = list.filter((o) => o.urgencia === "Emergência" || o.origem === "EMERGÊNCIA");
+      } else if (type === "status") {
+        list = list.filter((o) => o.status === value);
+      } else if (type === "urgencia") {
+        list = list.filter((o) => (o.urgencia || "Não Avaliada") === value);
+      } else if (type === "category") {
+        list = list.filter((o) => (o.category || "OUTROS") === value);
+      } else if (type === "equipe") {
+        list = list.filter((o) => (o.equipeSugerida || "Não definida") === value);
+      }
+    }
+
+    list.sort((a, b) => {
+      const dateA = (parseDateValue(a.orderDate) || parseDateValue(a.createdAt) || new Date(0)).getTime();
+      const dateB = (parseDateValue(b.orderDate) || parseDateValue(b.createdAt) || new Date(0)).getTime();
+      return sort === "oldest" ? dateA - dateB : dateB - dateA;
+    });
+
+    return list;
+  }
+
+  function renderActiveFilterChips() {
+    const bar = document.getElementById("activeFiltersBar");
+    const chipsEl = document.getElementById("activeFiltersChips");
+    if (!bar || !chipsEl) return;
+
+    if (!state.dashFilter) {
+      bar.classList.add("hidden");
+      chipsEl.innerHTML = "";
+      return;
+    }
+
+    bar.classList.remove("hidden");
+    const label = state.dashFilter.label || `${state.dashFilter.type}: ${state.dashFilter.value || ""}`;
+    chipsEl.innerHTML = `
+      <span class="px-2.5 py-1 rounded-lg bg-amber-500/15 text-amber-700 dark:text-amber-300 border border-amber-500/30 font-bold">
+        ${escapeHtml(label)}
+      </span>`;
+  }
+
+  window.onSearchInput = function () {
+    state.currentPage = 1;
+    renderOrdersList();
+  };
+
+  window.onFilterChange = function () {
+    state.currentPage = 1;
+    renderOrdersList();
+  };
+
+  window.clearDashboardFilters = function () {
+    state.dashFilter = null;
+    state.currentPage = 1;
+    renderOrdersList();
+  };
+
+  window.filterByDashboard = function (filterKey, value = null, label = null) {
+    if (filterKey === "total") {
+      state.dashFilter = null;
+      window.switchTab("list");
+      return;
+    }
+
+    if (filterKey === "concluidas") {
+      window.openArchivedModal();
+      return;
+    }
+
+    const labels = {
+      pendentes: "Status: PENDENTE",
+      fiscalizadas: "Ordens Fiscalizadas",
+      emergencias: "Emergências / Urgência Emergência"
+    };
+
+    state.dashFilter = {
+      type: filterKey,
+      value,
+      label: label || labels[filterKey] || `${filterKey}: ${value}`
+    };
+    state.currentPage = 1;
+    window.switchTab("list");
+  };
+
+  window.setListViewMode = function (mode) {
+    state.listViewMode = mode;
+    const cardsBtn = document.getElementById("viewModeCardsBtn");
+    const rowBtn = document.getElementById("viewModeRowListBtn");
+
+    if (mode === "cards") {
+      cardsBtn.className =
+        "px-3 py-1.5 rounded-lg text-xs font-bold bg-amber-500 text-slate-950 transition-all shadow-sm flex items-center justify-center";
+      rowBtn.className =
+        "px-3 py-1.5 rounded-lg text-xs font-bold text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white transition-all flex items-center justify-center";
+    } else {
+      rowBtn.className =
+        "px-3 py-1.5 rounded-lg text-xs font-bold bg-amber-500 text-slate-950 transition-all shadow-sm flex items-center justify-center";
+      cardsBtn.className =
+        "px-3 py-1.5 rounded-lg text-xs font-bold text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white transition-all flex items-center justify-center";
+    }
+
+    renderOrdersList();
+  };
+
+  window.toggleSelectOrder = function (orderId) {
+    if (state.selectedIds.has(orderId)) {
+      state.selectedIds.delete(orderId);
+    } else {
+      state.selectedIds.add(orderId);
+    }
+    updateSelectedCountBadge();
+    renderOrdersList();
+    if (state.activeTab === "map") window.renderMap();
+  };
+
+  window.changePage = function (delta) {
+    const filtered = getFilteredOrders();
+    const totalPages = Math.max(1, Math.ceil(filtered.length / state.pageSize));
+    state.currentPage = Math.min(totalPages, Math.max(1, state.currentPage + delta));
+    renderOrdersList();
+  };
+
+  function renderOrdersList() {
+    if (!state.user) return;
+    renderActiveFilterChips();
+
+    const filtered = getFilteredOrders();
+    const totalItems = filtered.length;
+    const totalPages = Math.max(1, Math.ceil(totalItems / state.pageSize));
+    if (state.currentPage > totalPages) state.currentPage = totalPages;
+
+    const startIdx = (state.currentPage - 1) * state.pageSize;
+    const pageItems = filtered.slice(startIdx, startIdx + state.pageSize);
+
+    const cardsEl = document.getElementById("ordersListCards");
+    const rowsEl = document.getElementById("ordersListRowContainer");
+
+    if (!pageItems.length) {
+      const emptyHtml = `
+        <div class="col-span-full bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-8 text-center space-y-2">
+          <div class="text-2xl">📭</div>
+          <p class="text-xs font-bold text-slate-600 dark:text-slate-300">Nenhuma ordem encontrada com os filtros atuais.</p>
+        </div>`;
+      if (cardsEl) {
+        cardsEl.classList.add("hidden");
+        cardsEl.innerHTML = "";
+      }
+      if (rowsEl) {
+        rowsEl.classList.remove("hidden");
+        rowsEl.innerHTML = emptyHtml;
+      }
+    } else if (state.listViewMode === "cards") {
+      if (rowsEl) {
+        rowsEl.classList.add("hidden");
+        rowsEl.innerHTML = "";
+      }
+      if (cardsEl) {
+        cardsEl.classList.remove("hidden");
+        cardsEl.innerHTML = pageItems.map(buildOrderCardHtml).join("");
+      }
+    } else {
+      if (cardsEl) {
+        cardsEl.classList.add("hidden");
+        cardsEl.innerHTML = "";
+      }
+      if (rowsEl) {
+        rowsEl.classList.remove("hidden");
+        rowsEl.innerHTML = pageItems.map(buildOrderRowHtml).join("");
+      }
+    }
+
+    const infoEl = document.getElementById("paginationInfo");
+    const prevBtn = document.getElementById("prevPageBtn");
+    const nextBtn = document.getElementById("nextPageBtn");
+
+    if (infoEl) {
+      const showStart = totalItems === 0 ? 0 : startIdx + 1;
+      const showEnd = Math.min(totalItems, startIdx + pageItems.length);
+      infoEl.textContent = `Mostrando ${showStart}–${showEnd} de ${totalItems} (Pág. ${state.currentPage}/${totalPages})`;
+    }
+    if (prevBtn) prevBtn.disabled = state.currentPage <= 1;
+    if (nextBtn) nextBtn.disabled = state.currentPage >= totalPages;
+  }
+
+  function buildOrderCardHtml(o) {
+    const isSelected = state.selectedIds.has(o.id);
+    const age = getAgeDays(o);
+    const gpsOk = hasValidCoords(o);
+
+    return `
+      <div class="bg-white dark:bg-slate-900 border ${isSelected ? "border-amber-500 ring-2 ring-amber-500/20" : "border-slate-200/80 dark:border-slate-800"} rounded-2xl p-4 shadow-sm flex flex-col justify-between gap-3 transition-all">
+        <div class="space-y-2">
+          <div class="flex items-start justify-between gap-2">
+            <label class="flex items-center gap-2 cursor-pointer">
+              <input type="checkbox" ${isSelected ? "checked" : ""} onchange="window.toggleSelectOrder('${escapeHtml(o.id)}')" class="w-4 h-4 accent-amber-500 rounded">
+              <span class="text-sm font-black text-slate-900 dark:text-white">${escapeHtml(o.osProject || "Sem OS")}</span>
+            </label>
+            <span class="px-2 py-0.5 rounded-full text-[10px] font-bold border ${getStatusBadgeClass(o.status)}">${escapeHtml(o.status || "PENDENTE")}</span>
+          </div>
+
+          <div class="flex flex-wrap gap-1.5 text-[10px] font-bold">
+            <span class="px-2 py-0.5 rounded-md bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300">${escapeHtml(o.category || "OUTROS")}</span>
+            <span class="px-2 py-0.5 rounded-md bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300">⏱️ ${age}d</span>
+            <span class="px-2 py-0.5 rounded-md border ${getUrgencyBadgeClass(o.urgencia)}">${escapeHtml(o.urgencia || "Não Avaliada")}</span>
+            <span class="px-2 py-0.5 rounded-md ${gpsOk ? "bg-emerald-500/10 text-emerald-600 dark:text-emerald-400" : "bg-amber-500/10 text-amber-600 dark:text-amber-400"}">${gpsOk ? "📍 GPS" : "⚠️ Sem GPS"}</span>
+          </div>
+
+          <div class="text-[11px] text-slate-500 dark:text-slate-400 space-y-0.5">
+            <div><b>Ponto:</b> ${escapeHtml(o.pontoEletrico || "—")} • <b>Alimentador:</b> ${escapeHtml(o.alimentador || "—")}</div>
+            <div><b>Equipe:</b> ${escapeHtml(o.equipeSugerida || "Não definida")} • <b>Data:</b> ${formatDateBR(o.orderDate)}</div>
+            ${o.scheduledDate ? `<div class="text-indigo-600 dark:text-indigo-400 font-semibold"><b>Programado para:</b> ${formatDateBR(o.scheduledDate)}</div>` : ""}
+          </div>
+
+          ${o.description ? `<p class="text-xs text-slate-600 dark:text-slate-300 line-clamp-2">${escapeHtml(o.description)}</p>` : ""}
+        </div>
+
+        <div class="pt-2 border-t border-slate-100 dark:border-slate-800 flex items-center justify-between gap-2">
+          <button type="button" onclick="window.openFiscalizarModal('${escapeHtml(o.id)}')" class="flex-1 py-2 px-3 rounded-xl bg-amber-500 hover:bg-amber-600 text-slate-950 font-black text-xs transition-all">🔍 Fiscalizar</button>
+          <button type="button" onclick="window.deleteOrder('${escapeHtml(o.id)}')" title="Excluir ordem" class="py-2 px-3 rounded-xl bg-red-500/10 hover:bg-red-500/20 text-red-600 dark:text-red-400 font-bold text-xs transition-all">🗑️</button>
+        </div>
+      </div>`;
+  }
+
+  function buildOrderRowHtml(o) {
+    const isSelected = state.selectedIds.has(o.id);
+    const age = getAgeDays(o);
+    const gpsOk = hasValidCoords(o);
+
+    return `
+      <div class="bg-white dark:bg-slate-900 border ${isSelected ? "border-amber-500 ring-2 ring-amber-500/20" : "border-slate-200/80 dark:border-slate-800"} rounded-2xl p-3.5 shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-3 transition-all">
+        <div class="flex items-start sm:items-center gap-3 min-w-0">
+          <input type="checkbox" ${isSelected ? "checked" : ""} onchange="window.toggleSelectOrder('${escapeHtml(o.id)}')" class="w-4 h-4 accent-amber-500 rounded mt-1 sm:mt-0 shrink-0 cursor-pointer">
+          <div class="min-w-0 space-y-1">
+            <div class="flex flex-wrap items-center gap-2">
+              <span class="text-sm font-black text-slate-900 dark:text-white">${escapeHtml(o.osProject || "Sem OS")}</span>
+              <span class="px-2 py-0.5 rounded-full text-[10px] font-bold border ${getStatusBadgeClass(o.status)}">${escapeHtml(o.status || "PENDENTE")}</span>
+              <span class="px-2 py-0.5 rounded-md text-[10px] font-bold bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300">${escapeHtml(o.category || "OUTROS")}</span>
+              <span class="px-2 py-0.5 rounded-md text-[10px] font-bold border ${getUrgencyBadgeClass(o.urgencia)}">${escapeHtml(o.urgencia || "Não Avaliada")}</span>
+              <span class="text-[11px] font-bold text-slate-500">⏱️ ${age}d</span>
+              <span class="text-[11px] font-semibold ${gpsOk ? "text-emerald-600 dark:text-emerald-400" : "text-amber-600 dark:text-amber-400"}">${gpsOk ? "📍 GPS" : "⚠️ Sem GPS"}</span>
+            </div>
+            <div class="text-[11px] text-slate-500 dark:text-slate-400 truncate">
+              <b>Ponto:</b> ${escapeHtml(o.pontoEletrico || "—")} • <b>Alimentador:</b> ${escapeHtml(o.alimentador || "—")} • <b>Equipe:</b> ${escapeHtml(o.equipeSugerida || "Não definida")} • <b>Data:</b> ${formatDateBR(o.orderDate)}
+              ${o.description ? ` • <span>${escapeHtml(o.description)}</span>` : ""}
+            </div>
+          </div>
+        </div>
+
+        <div class="flex items-center gap-2 shrink-0 self-end sm:self-center">
+          <button type="button" onclick="window.openFiscalizarModal('${escapeHtml(o.id)}')" class="px-3.5 py-2 rounded-xl bg-amber-500 hover:bg-amber-600 text-slate-950 font-black text-xs transition-all">🔍 Fiscalizar</button>
+          <button type="button" onclick="window.deleteOrder('${escapeHtml(o.id)}')" title="Excluir ordem" class="px-3 py-2 rounded-xl bg-red-500/10 hover:bg-red-500/20 text-red-600 dark:text-red-400 font-bold text-xs transition-all">🗑️</button>
+        </div>
+      </div>`;
+  }
+
+  window.deleteOrder = async function (orderId) {
+    if (!orderId) return;
+    if (!confirm("Deseja realmente excluir esta ordem de serviço?")) return;
+    try {
+      await db.collection(COLLECTION_NAME).doc(orderId).delete();
+      state.selectedIds.delete(orderId);
+      updateSelectedCountBadge();
+      showToast("Ordem excluída.", "success");
+    } catch (err) {
+      showToast("Erro ao excluir: " + err.message, "error");
+    }
+  };
+
+  // ROTEIRIZAÇÃO NO GOOGLE MAPS
+  window.generateRoute = function () {
+    if (state.selectedIds.size === 0) {
+      showToast("Selecione pelo menos uma ordem na lista ou no mapa para traçar rota.", "warn");
+      return;
+    }
+
+    const selectedOrders = state.orders.filter(
+      (o) => state.selectedIds.has(o.id) && hasValidCoords(o)
+    );
+
+    if (!selectedOrders.length) {
+      showToast("Nenhuma das ordens selecionadas possui coordenadas GPS válidas.", "warn");
+      return;
+    }
+
+    const points = selectedOrders.map((o) => `${Number(o.lat)},${Number(o.lng)}`);
+
+    let url = "";
+    if (points.length === 1) {
+      url = `https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(points[0])}&travelmode=driving`;
+    } else {
+      const destination = points[points.length - 1];
+      const waypoints = points.slice(0, -1).join("|");
+      url = `https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(destination)}&waypoints=${encodeURIComponent(waypoints)}&travelmode=driving`;
+    }
+
+    window.open(url, "_blank", "noopener,noreferrer");
+  };
+
+  // ARQUIVO DE CONCLUÍDAS
+  window.openArchivedModal = function () {
+    const archived = state.orders.filter((o) => o.status === "CONCLUÍDO");
+    const listEl = document.getElementById("archivedModalList");
+
+    if (listEl) {
+      if (!archived.length) {
+        listEl.innerHTML = `<p class="text-xs text-slate-500 text-center py-4">Nenhuma ordem concluída arquivada no momento.</p>`;
+      } else {
+        listEl.innerHTML = archived
+          .map(
+            (o) => `
+          <div class="p-3.5 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 flex items-center justify-between gap-3">
+            <div class="space-y-0.5">
+              <div class="text-xs font-black text-slate-900 dark:text-white">${escapeHtml(o.osProject || "Sem OS")} <span class="text-[10px] font-bold text-emerald-600 dark:text-emerald-400">(${escapeHtml(o.category || "")})</span></div>
+              <div class="text-[11px] text-slate-500">Ponto: ${escapeHtml(o.pontoEletrico || "—")} • Alimentador: ${escapeHtml(o.alimentador || "—")} • Data: ${formatDateBR(o.orderDate)}</div>
+              ${o.fiscalizarObs ? `<div class="text-[11px] text-slate-600 dark:text-slate-300">Obs: ${escapeHtml(o.fiscalizarObs)}</div>` : ""}
+            </div>
+            <button type="button" onclick="window.reopenOrder('${escapeHtml(o.id)}')" class="px-3 py-1.5 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 text-amber-700 dark:text-amber-300 border border-amber-500/30 text-xs font-bold shrink-0">Reabrir</button>
+          </div>`
+          )
+          .join("");
+      }
+    }
+
+    document.getElementById("archivedModal")?.classList.remove("hidden");
+  };
+
+  window.closeArchivedModal = function () {
+    document.getElementById("archivedModal")?.classList.add("hidden");
+  };
+
+  window.reopenOrder = async function (orderId) {
+    try {
+      await db.collection(COLLECTION_NAME).doc(orderId).update({
+        status: "PENDENTE",
+        updatedAt: firebase.firestore.FieldValue.serverTimestamp()
+      });
+      showToast("Ordem reaberta como PENDENTE.", "success");
+      window.openArchivedModal();
+    } catch (err) {
+      showToast("Erro ao reabrir ordem: " + err.message, "error");
+    }
+  };
+
+  // 9. DASHBOARD EXECUTIVO & GRÁFICOS (CHART.JS)
+  function renderDashboard() {
+    if (!state.user || typeof Chart === "undefined") return;
+
+    const active = state.orders.filter((o) => o.status !== "CONCLUÍDO");
+    const concluded = state.orders.filter((o) => o.status === "CONCLUÍDO");
+    const pending = active.filter((o) => o.status === "PENDENTE");
+    const inspected = active.filter((o) =>
+      Boolean(o.fiscalizadaAt || o.urgencia || o.fiscalizarObs)
+    );
+    const emergencies = active.filter(
+      (o) => o.urgencia === "Emergência" || o.origem === "EMERGÊNCIA"
+    );
+
+    const inspectedPct =
+      active.length > 0 ? Math.round((inspected.length / active.length) * 100) : 0;
+
+    const avgAge =
+      active.length > 0
+        ? Math.round(active.reduce((acc, o) => acc + getAgeDays(o), 0) / active.length)
+        : 0;
+
+    const setText = (id, val) => {
+      const el = document.getElementById(id);
+      if (el) el.textContent = String(val);
+    };
+
+    setText("dashTotal", active.length);
+    setText("dashPendentes", pending.length);
+    setText("dashConcluidas", concluded.length);
+    setText("dashFiscalizadas", `${inspectedPct}%`);
+    setText("dashEmergencias", emergencies.length);
+    setText("dashMediaDias", `${avgAge}d`);
+
+    const isDark = document.documentElement.classList.contains("dark");
+    const textColor = isDark ? "#cbd5e1" : "#334155";
+    const gridColor = isDark ? "rgba(148, 163, 184, 0.15)" : "rgba(15, 23, 42, 0.08)";
+
+    const countBy = (arr, fn) => {
+      const map = new Map();
+      arr.forEach((item) => {
+        const k = fn(item) || "Não informado";
+        map.set(k, (map.get(k) || 0) + 1);
+      });
+      return map;
+    };
+
+    const makeOrUpdateChart = (key, canvasId, config) => {
+      if (state.charts[key]) {
+        state.charts[key].destroy();
+      }
+      const canvas = document.getElementById(canvasId);
+      if (!canvas) return;
+      state.charts[key] = new Chart(canvas.getContext("2d"), config);
+    };
+
+    const baseScales = {
+      x: { ticks: { color: textColor, font: { size: 11 } }, grid: { color: gridColor } },
+      y: { beginAtZero: true, ticks: { color: textColor, precision: 0, font: { size: 11 } }, grid: { color: gridColor } }
+    };
+
+    const baseLegend = {
+      labels: { color: textColor, font: { size: 11, weight: "bold" } }
+    };
+
+    // 1. Status (Doughnut)
+    const statusMap = countBy(active, (o) => o.status || "PENDENTE");
+    const statusLabels = Array.from(statusMap.keys());
+    makeOrUpdateChart("status", "statusChart", {
+      type: "doughnut",
+      data: {
+        labels: statusLabels,
+        datasets: [
+          {
+            data: Array.from(statusMap.values()),
+            backgroundColor: ["#f59e0b", "#6366f1", "#38bdf8", "#10b981", "#ef4444"],
+            borderWidth: 2,
+            borderColor: isDark ? "#0f172a" : "#ffffff"
+          }
+        ]
+      },
+      options: {
+        responsive: true,
+        maintainAspectRatio: false,
+        plugins: { legend: { ...baseLegend, position: "bottom" } },
+        onClick: (_e, elements) => {
+          if (!elements.length) return;
+          const lbl = statusLabels[elements[0].index];
+          window.filterByDashboard("status", lbl, `Status: ${lbl}`);
+        }
+      }
+    });
+
+    // 2. Urgência (Bar)
+    const urgOrder = ["Emergência", "Alta", "Média", "Baixa", "Não Avaliada"];
+    const urgMap = countBy(active, (o) => o.urgencia || "Não Avaliada");
+    const urgLabels = urgOrder.filter((u) => urgMap.has(u));
+    urgMap.forEach((_v, k) => {
+      if (!urgLabels.includes(k)) urgLabels.push(k);
+    });
+
+    makeOrUpdateChart("urgencia", "urgenciaChart", {
+      type: "bar",
+      data: {
+        labels: urgLabels,
+        datasets: [
+          {
+            label: "Demandas",
+            data: urgLabels.map((l) => urgMap.get(l) || 0),
+            backgroundColor: urgLabels.map((l) =>
+              l === "Emergência"
+                ? "#ef4444"
+                : l === "Alta"
+                ? "#f97316"
+                : l === "Média"
+                ? "#f59e0b"
+                : l === "Baixa"
+                ? "#0ea5e9"
+                : "#64748b"
+            ),
+            borderRadius: 8
+          }
+        ]
+      },
+      options: {
+        responsive: true,
+        maintainAspectRatio: false,
+        plugins: { legend: { display: false } },
+        scales: baseScales,
+        onClick: (_e, elements) => {
+          if (!elements.length) return;
+          const lbl = urgLabels[elements[0].index];
+          window.filterByDashboard("urgencia", lbl, `Urgência: ${lbl}`);
+        }
+      }
+    });
+
+    // 3. Categoria (Bar horizontal / vertical)
+    const catMap = countBy(active, (o) => o.category || "OUTROS");
+    const catLabels = Array.from(catMap.keys());
+    makeOrUpdateChart("category", "categoryChart", {
+      type: "bar",
+      data: {
+        labels: catLabels,
+        datasets: [
+          {
+            label: "Ordens",
+            data: Array.from(catMap.values()),
+            backgroundColor: "#f59e0b",
+            borderRadius: 8
+          }
+        ]
+      },
+      options: {
+        responsive: true,
+        maintainAspectRatio: false,
+        plugins: { legend: { display: false } },
+        scales: baseScales,
+        onClick: (_e, elements) => {
+          if (!elements.length) return;
+          const lbl = catLabels[elements[0].index];
+          window.filterByDashboard("category", lbl, `Categoria: ${lbl}`);
+        }
+      }
+    });
+
+    // 4. Equipe Sugerida (Bar)
+    const eqMap = countBy(active, (o) => o.equipeSugerida || "Não definida");
+    const eqLabels = Array.from(eqMap.keys());
+    makeOrUpdateChart("equipe", "equipeChart", {
+      type: "bar",
+      data: {
+        labels: eqLabels,
+        datasets: [
+          {
+            label: "Ordens",
+            data: Array.from(eqMap.values()),
+            backgroundColor: "#10b981",
+            borderRadius: 8
+          }
+        ]
+      },
+      options: {
+        responsive: true,
+        maintainAspectRatio: false,
+        plugins: { legend: { display: false } },
+        scales: baseScales,
+        onClick: (_e, elements) => {
+          if (!elements.length) return;
+          const lbl = eqLabels[elements[0].index];
+          window.filterByDashboard("equipe", lbl, `Equipe: ${lbl}`);
+        }
+      }
+    });
+  }
+
+  // 10. CRIAÇÃO DE NOVA ORDEM E CAMPOS CONDICIONAIS
+  window.toggleCreateScheduledFields = function () {
+    const statusVal = document.getElementById("status")?.value;
+    const sec = document.getElementById("createScheduledSection");
+    if (!sec) return;
+    sec.classList.toggle("hidden", statusVal !== "PROGRAMADO");
+  };
+
+  window.useCurrentLocation = function () {
+    if (!navigator.geolocation) {
+      showToast("Geolocalização não suportada neste navegador.", "error");
+      return;
+    }
+    showToast("Obtendo localização GPS...", "info");
+    navigator.geolocation.getCurrentPosition(
+      (pos) => {
+        const latEl = document.getElementById("lat");
+        const lngEl = document.getElementById("lng");
+        if (latEl) latEl.value = pos.coords.latitude.toFixed(6);
+        if (lngEl) lngEl.value = pos.coords.longitude.toFixed(6);
+        showToast("Coordenadas GPS preenchidas!", "success");
+      },
+      (err) => {
+        showToast("Não foi possível obter GPS: " + err.message, "error");
+      },
+      { enableHighAccuracy: true, timeout: 10000 }
+    );
+  };
+
+  window.handleCreateOrder = async function (event) {
+    event.preventDefault();
+    if (!state.user) {
+      showToast("Faça login para cadastrar uma ordem.", "warn");
+      return;
+    }
+
+    const osProject = document.getElementById("osProject")?.value.trim();
+    const origem = document.getElementById("origem")?.value || "OSM";
+    const category = document.getElementById("category")?.value || "OUTROS";
+    const equipeSugerida = document.getElementById("equipeSugerida")?.value || "Não definida";
+    const alimentador = document.getElementById("alimentador")?.value.trim() || "";
+    const pontoEletrico = document.getElementById("pontoEletrico")?.value.trim() || "";
+    const orderDate = document.getElementById("orderDate")?.value || new Date().toISOString().split("T")[0];
+    const status = document.getElementById("status")?.value || "PENDENTE";
+    const scheduledDate = status === "PROGRAMADO" ? document.getElementById("scheduledDate")?.value || "" : "";
+    const latRaw = document.getElementById("lat")?.value;
+    const lngRaw = document.getElementById("lng")?.value;
+    const description = document.getElementById("description")?.value.trim() || "";
+
+    if (!osProject) {
+      showToast("Informe o Nº OS / Projeto.", "warn");
+      return;
+    }
+
+    if (status === "PROGRAMADO" && !scheduledDate) {
+      showToast("Informe a data da programação para ordens PROGRAMADAS.", "warn");
+      return;
+    }
+
+    const lat = latRaw !== "" && latRaw !== undefined ? Number(latRaw) : null;
+    const lng = lngRaw !== "" && lngRaw !== undefined ? Number(lngRaw) : null;
+
+    if ((lat !== null && Number.isNaN(lat)) || (lng !== null && Number.isNaN(lng))) {
+      showToast("Latitude ou longitude inválida.", "warn");
+      return;
+    }
+
+    const checklist =
+      status === "PROGRAMADO"
+        ? {
+            croqui: Boolean(document.getElementById("chkCroqui")?.checked),
+            apr: Boolean(document.getElementById("chkApr")?.checked),
+            sgm: Boolean(document.getElementById("chkSgm")?.checked)
+          }
+        : null;
+
+    const btn = document.getElementById("submitCreateBtn");
+    if (btn) btn.disabled = true;
+
+    try {
+      await db.collection(COLLECTION_NAME).add({
+        osProject,
+        origem,
+        category,
+        equipeSugerida,
+        alimentador,
+        pontoEletrico,
+        orderDate,
+        status,
+        scheduledDate,
+        checklist,
+        lat,
+        lng,
+        description,
+        urgencia: "Não Avaliada",
+        createdBy: state.user.uid,
+        createdByEmail: state.user.email || "",
+        createdAt: firebase.firestore.FieldValue.serverTimestamp(),
+        updatedAt: firebase.firestore.FieldValue.serverTimestamp()
+      });
+
+      event.target.reset();
+      document.getElementById("orderDate").value = new Date().toISOString().split("T")[0];
+      window.toggleCreateScheduledFields();
+      showToast("Ordem de serviço cadastrada com sucesso!", "success");
+      window.switchTab("list");
+    } catch (err) {
+      showToast("Erro ao salvar ordem: " + err.message, "error");
+    } finally {
+      if (btn) btn.disabled = false;
+    }
+  };
+
+  // 11. MODAL DE FISCALIZAÇÃO & COMPRESSÃO DE IMAGEM (< 50KB)
+  window.openFiscalizarModal = function (orderId) {
+    const order = state.orders.find((o) => o.id === orderId);
+    if (!order) return;
+
+    state.editingOrderId = orderId;
+    state.fiscalizarPhotoBase64 = order.photoBase64 || null;
+
+    const titleEl = document.getElementById("fiscalizarModalTitle");
+    if (titleEl) {
+      titleEl.textContent = `Fiscalizar: ${order.osProject || "Ordem"} (${order.pontoEletrico || "Sem Ponto"})`;
+    }
+
+    const statusSel = document.getElementById("fiscalizarStatusSelect");
+    if (statusSel) statusSel.value = order.status || "PENDENTE";
+
+    const schedDate = document.getElementById("fiscalizarScheduledDate");
+    if (schedDate) schedDate.value = order.scheduledDate || "";
+
+    const chkCroqui = document.getElementById("fiscChkCroqui");
+    const chkApr = document.getElementById("fiscChkApr");
+    const chkSgm = document.getElementById("fiscChkSgm");
+    if (chkCroqui) chkCroqui.checked = Boolean(order.checklist?.croqui);
+    if (chkApr) chkApr.checked = Boolean(order.checklist?.apr);
+    if (chkSgm) chkSgm.checked = Boolean(order.checklist?.sgm);
+
+    const urgSel = document.getElementById("fiscalizarUrgenciaSelect");
+    if (urgSel) urgSel.value = order.urgencia || "Não Avaliada";
+
+    const obsInput = document.getElementById("fiscalizarObsInput");
+    if (obsInput) obsInput.value = order.fiscalizarObs || "";
+
+    const photoInput = document.getElementById("fiscalizarPhotoInput");
+    if (photoInput) photoInput.value = "";
+
+    const statusDiv = document.getElementById("photoCompressStatus");
+    if (statusDiv) statusDiv.classList.add("hidden");
+
+    const preview = document.getElementById("fiscalizarPhotoPreview");
+    if (preview) {
+      if (state.fiscalizarPhotoBase64) {
+        preview.src = state.fiscalizarPhotoBase64;
+        preview.classList.remove("hidden");
+      } else {
+        preview.src = "";
+        preview.classList.add("hidden");
+      }
+    }
+
+    window.toggleFiscalizarScheduledFields();
+    document.getElementById("fiscalizarModal")?.classList.remove("hidden");
+  };
+
+  window.closeFiscalizarModal = function () {
+    state.editingOrderId = null;
+    state.fiscalizarPhotoBase64 = null;
+    document.getElementById("fiscalizarModal")?.classList.add("hidden");
+  };
+
+  window.toggleFiscalizarScheduledFields = function () {
+    const val = document.getElementById("fiscalizarStatusSelect")?.value;
+    const sec = document.getElementById("fiscalizarScheduledSection");
+    if (sec) sec.classList.toggle("hidden", val !== "PROGRAMADO");
+  };
+
+  function estimateBase64Bytes(dataUrl) {
+    const base64 = (dataUrl.split(",")[1] || "");
+    return Math.floor((base64.length * 3) / 4);
+  }
+
+  window.processFiscalizarPhoto = function (event) {
+    const file = event.target.files?.[0];
+    if (!file) return;
+
+    const statusDiv = document.getElementById("photoCompressStatus");
+    const preview = document.getElementById("fiscalizarPhotoPreview");
+    if (statusDiv) {
+      statusDiv.textContent = "⌛ Processando e otimizando imagem...";
+      statusDiv.classList.remove("hidden");
+    }
+
+    const reader = new FileReader();
+    reader.onload = (e) => {
+      const img = new Image();
+      img.onload = () => {
+        const canvas = document.createElement("canvas");
+        let width = img.width;
+        let height = img.height;
+        const maxDim = 900;
+
+        if (width > maxDim || height > maxDim) {
+          if (width > height) {
+            height = Math.round((height * maxDim) / width);
+            width = maxDim;
+          } else {
+            width = Math.round((width * maxDim) / height);
+            height = maxDim;
+          }
+        }
+
+        let quality = 0.72;
+        let resultDataUrl = "";
+        const maxBytes = 50 * 1024;
+
+        for (let attempt = 0; attempt < 8; attempt++) {
+          canvas.width = width;
+          canvas.height = height;
+          const ctx = canvas.getContext("2d");
+          ctx.clearRect(0, 0, width, height);
+          ctx.drawImage(img, 0, 0, width, height);
+          resultDataUrl = canvas.toDataURL("image/jpeg", quality);
+
+          if (estimateBase64Bytes(resultDataUrl) <= maxBytes) break;
+
+          if (quality > 0.25) {
+            quality -= 0.1;
+          } else {
+            width = Math.round(width * 0.78);
+            height = Math.round(height * 0.78);
+            if (width < 200 || height < 200) break;
+          }
+        }
+
+        const finalKb = (estimateBase64Bytes(resultDataUrl) / 1024).toFixed(1);
+        state.fiscalizarPhotoBase64 = resultDataUrl;
+
+        if (preview) {
+          preview.src = resultDataUrl;
+          preview.classList.remove("hidden");
+        }
+        if (statusDiv) {
+          statusDiv.textContent = `✅ Imagem otimizada (${finalKb} KB)`;
+        }
+      };
+      img.src = e.target.result;
+    };
+    reader.readAsDataURL(file);
+  };
+
+  window.saveFiscalizar = async function () {
+    if (!state.editingOrderId) return;
+
+    const newStatus = document.getElementById("fiscalizarStatusSelect")?.value || "PENDENTE";
+    const scheduledDate =
+      newStatus === "PROGRAMADO" ? document.getElementById("fiscalizarScheduledDate")?.value || "" : "";
+
+    if (newStatus === "PROGRAMADO" && !scheduledDate) {
+      showToast("Informe a data da programação.", "warn");
+      return;
+    }
+
+    const urgencia = document.getElementById("fiscalizarUrgenciaSelect")?.value || "Não Avaliada";
+    const fiscalizarObs = document.getElementById("fiscalizarObsInput")?.value.trim() || "";
+
+    const checklist =
+      newStatus === "PROGRAMADO"
+        ? {
+            croqui: Boolean(document.getElementById("fiscChkCroqui")?.checked),
+            apr: Boolean(document.getElementById("fiscChkApr")?.checked),
+            sgm: Boolean(document.getElementById("fiscChkSgm")?.checked)
+          }
+        : null;
+
+    const btn = document.getElementById("saveFiscalizarBtn");
+    if (btn) btn.disabled = true;
+
+    try {
+      const payload = {
+        status: newStatus,
+        scheduledDate,
+        checklist,
+        urgencia,
+        fiscalizarObs,
+        fiscalizadaAt: firebase.firestore.FieldValue.serverTimestamp(),
+        fiscalizadaBy: state.user?.email || state.user?.uid || "",
+        updatedAt: firebase.firestore.FieldValue.serverTimestamp()
+      };
+
+      if (state.fiscalizarPhotoBase64) {
+        payload.photoBase64 = state.fiscalizarPhotoBase64;
+      }
+
+      await db.collection(COLLECTION_NAME).doc(state.editingOrderId).update(payload);
+      showToast("Vistoria salva com sucesso!", "success");
+      window.closeFiscalizarModal();
+    } catch (err) {
+      showToast("Erro ao salvar vistoria: " + err.message, "error");
+    } finally {
+      if (btn) btn.disabled = false;
+    }
+  };
+
+  // 12. IMPORTAÇÃO E EXPORTAÇÃO EXCEL / CSV (SHEETJS)
+  window.processExcelImport = function (event) {
+    const file = event.target.files?.[0];
+    if (!file) return;
+    if (typeof XLSX === "undefined") {
+      showToast("Biblioteca de planilhas não carregada.", "error");
+      return;
+    }
+
+    const reader = new FileReader();
+    reader.onload = async (e) => {
+      try {
+        const data = new Uint8Array(e.target.result);
+        const workbook = XLSX.read(data, { type: "array" });
+        const firstSheet = workbook.Sheets[workbook.SheetNames[0]];
+        const rows = XLSX.utils.sheet_to_json(firstSheet, { defval: "" });
+
+        if (!rows.length) {
+          showToast("A planilha está vazia.", "warn");
+          return;
+        }
+
+        const pick = (row, keys) => {
+          for (const k of keys) {
+            const foundKey = Object.keys(row).find(
+              (rk) => rk.trim().toLowerCase() === k.toLowerCase()
+            );
+            if (foundKey && String(row[foundKey]).trim() !== "") {
+              return String(row[foundKey]).trim();
+            }
+          }
+          return "";
+        };
+
+        const batch = db.batch();
+        let importedCount = 0;
+
+        rows.forEach((row) => {
+          const osProject = pick(row, ["os", "nº os", "os / projeto", "projeto", "ordem"]);
+          const pontoEletrico = pick(row, ["ponto", "ponto elétrico", "ponto eletrico", "pt"]);
+          if (!osProject && !pontoEletrico) return;
+
+          const latStr = pick(row, ["lat", "latitude"]).replace(",", ".");
+          const lngStr = pick(row, ["lng", "lon", "longitude"]).replace(",", ".");
+          const latNum = latStr !== "" ? Number(latStr) : null;
+          const lngNum = lngStr !== "" ? Number(lngStr) : null;
+
+          const docRef = db.collection(COLLECTION_NAME).doc();
+          batch.set(docRef, {
+            osProject: osProject || `IMPORT-${importedCount + 1}`,
+            origem: pick(row, ["origem"]) || "OSM",
+            category: (pick(row, ["categoria", "category"]) || "OUTROS").toUpperCase(),
+            equipeSugerida: pick(row, ["equipe", "equipe sugerida"]) || "Não definida",
+            alimentador: pick(row, ["alimentador", "circuito", "sub"]),
+            pontoEletrico,
+            orderDate: pick(row, ["data", "data da ordem"]) || new Date().toISOString().split("T")[0],
+            status: (pick(row, ["status"]) || "PENDENTE").toUpperCase(),
+            urgencia: pick(row, ["urgencia", "urgência"]) || "Não Avaliada",
+            lat: latNum && !Number.isNaN(latNum) ? latNum : null,
+            lng: lngNum && !Number.isNaN(lngNum) ? lngNum : null,
+            description: pick(row, ["descricao", "descrição", "obs", "observacao"]),
+            createdBy: state.user?.uid || "",
+            createdAt: firebase.firestore.FieldValue.serverTimestamp(),
+            updatedAt: firebase.firestore.FieldValue.serverTimestamp()
+          });
+          importedCount++;
+        });
+
+        if (importedCount === 0) {
+          showToast("Nenhuma linha válida encontrada (verifique colunas OS ou Ponto).", "warn");
+          return;
+        }
+
+        await batch.commit();
+        showToast(`${importedCount} ordem(ns) importada(s) com sucesso!`, "success");
+        window.switchTab("list");
+      } catch (err) {
+        showToast("Erro ao importar planilha: " + err.message, "error");
+      } finally {
+        event.target.value = "";
+      }
+    };
+    reader.readAsArrayBuffer(file);
+  };
+
+  window.downloadExcel = function () {
+    if (typeof XLSX === "undefined") {
+      showToast("Biblioteca de exportação não carregada.", "error");
+      return;
+    }
+
+    const rowsToExport = getFilteredOrders().map((o) => ({
+      "Nº OS / Projeto": o.osProject || "",
+      "Origem": o.origem || "",
+      "Categoria": o.category || "",
+      "Status": o.status || "",
+      "Urgência": o.urgencia || "Não Avaliada",
+      "Equipe Sugerida": o.equipeSugerida || "Não definida",
+      "Alimentador": o.alimentador || "",
+      "Ponto Elétrico": o.pontoEletrico || "",
+      "Data da Ordem": formatDateBR(o.orderDate),
+      "Data Programação": formatDateBR(o.scheduledDate),
+      "Idade (dias)": getAgeDays(o),
+      "Latitude": o.lat ?? "",
+      "Longitude": o.lng ?? "",
+      "Descrição": o.description || "",
+      "Obs. Fiscalização": o.fiscalizarObs || ""
+    }));
+
+    if (!rowsToExport.length) {
+      showToast("Não há ordens para exportar.", "warn");
+      return;
+    }
+
+    const ws = XLSX.utils.json_to_sheet(rowsToExport);
+    const wb = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(wb, ws, "Demandas");
+    const today = new Date().toISOString().split("T")[0];
+    XLSX.writeFile(wb, `EletroGestao_Demandas_${today}.xlsx`);
+    showToast("Planilha Excel exportada!", "success");
+  };
+
+  // 13. INICIALIZAÇÃO
+  document.addEventListener("DOMContentLoaded", () => {
+    const savedTheme = localStorage.getItem("eletrogestao_theme");
+    const prefersDark = savedTheme ? savedTheme === "dark" : true;
+    applyTheme(prefersDark);
+
+    auth.onAuthStateChanged((user) => {
+      state.user = user || null;
+      if (!state.user && state.unsubscribeOrders) {
+        state.unsubscribeOrders();
+        state.unsubscribeOrders = null;
+        state.orders = [];
+      }
+      renderAuthUI();
+    });
+  });
+})();
 </script>
-
-<!-- Leaflet Maps CSS & JS -->
-<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" crossorigin="" />
-<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin=""></script>
-
-<!-- Leaflet MarkerCluster CSS & JS -->
-<link rel="stylesheet" href="https://unpkg.com/leaflet.markercluster@1.5.3/dist/MarkerCluster.css" crossorigin="" />
-<link rel="stylesheet" href="https://unpkg.com/leaflet.markercluster@1.5.3/dist/MarkerCluster.Default.css" crossorigin="" />
-<script src="https://unpkg.com/leaflet.markercluster@1.5.3/dist/leaflet.markercluster.js" crossorigin=""></script>
-
-<!-- SheetJS -->
-<script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js" crossorigin="anonymous"></script>
-
-<!-- Chart.js -->
-<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js" crossorigin="anonymous"></script>
-
-<!-- Firebase Compat SDKs -->
-<script src="https://www.gstatic.com/firebasejs/9.22.1/firebase-app-compat.js" crossorigin="anonymous"></script>
-<script src="https://www.gstatic.com/firebasejs/9.22.1/firebase-auth-compat.js" crossorigin="anonymous"></script>
-<script src="https://www.gstatic.com/firebasejs/9.22.1/firebase-firestore-compat.js" crossorigin="anonymous"></script>
-
-<style>
-.leaflet-container {
-width: 100%;
-height: 100%;
-min-height: 500px;
-border-radius: 1rem;
-z-index: 10;
-}
-
-.dark .leaflet-popup-content-wrapper, .dark .leaflet-popup-tip {
-background-color: #0f172a !important;
-color: #f8fafc !important;
-border: 1px solid #334155 !important;
-box-shadow: 0 10px 25px -5px rgba(0, 0, 0, 0.4) !important;
-border-radius: 0.875rem !important;
-}
-
-.leaflet-popup-content-wrapper, .leaflet-popup-tip {
-background-color: #ffffff !important;
-color: #0f172a !important;
-border: 1px solid #e2e8f0 !important;
-box-shadow: 0 10px 25px -5px rgba(0, 0, 0, 0.1) !important;
-border-radius: 0.875rem !important;
-}
-
-::-webkit-scrollbar {
-width: 6px;
-height: 6px;
-}
-::-webkit-scrollbar-track {
-background: transparent;
-}
-::-webkit-scrollbar-thumb {
-background: #cbd5e1;
-border-radius: 4px;
-}
-.dark ::-webkit-scrollbar-thumb {
-background: #334155;
-}
-::-webkit-scrollbar-thumb:hover {
-background: #94a3b8;
-}
-:focus-visible {
-outline: 2px solid #f59e0b;
-outline-offset: 2px;
-}
-</style>
-</head>
-<body class="bg-slate-50 dark:bg-slate-950 text-slate-800 dark:text-slate-100 min-h-screen flex flex-col font-sans antialiased selection:bg-amber-500 selection:text-slate-950 transition-colors duration-200">
-
-<!-- HEADER / NAVIGATION BAR (ALWAYS FIXED / STICKY) -->
-<header class="bg-white/90 dark:bg-slate-900/90 backdrop-blur-md border-b border-slate-200/80 dark:border-slate-800/80 sticky top-0 z-50 transition-colors duration-200 shadow-sm">
-<div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-<div class="flex items-center justify-between h-16">
-
-<div class="flex items-center gap-3">
-<div class="w-10 h-10 rounded-2xl bg-gradient-to-br from-amber-400 to-amber-600 flex items-center justify-center text-slate-950 text-xl font-black shadow-md shadow-amber-500/20">
-⚡
-</div>
-<div>
-<h1 class="font-black text-lg tracking-tight text-slate-900 dark:text-white flex items-center gap-2">
-EletroGestão
-<span id="syncStatusBadge" class="text-[10px] font-bold px-2.5 py-0.5 rounded-full bg-amber-500/10 text-amber-600 dark:text-amber-400 border border-amber-500/20">🔄 Conectando...</span>
-</h1>
-<p class="text-[11px] text-slate-500 dark:text-slate-400 font-medium">Sistema Integrado de Manutenção Elétrica</p>
-</div>
-</div>
-
-<nav id="desktopNav" class="hidden md:flex items-center gap-1 bg-slate-200/60 dark:bg-slate-950/60 p-1 rounded-2xl border border-slate-300/50 dark:border-slate-800/80" aria-label="Navegação Principal">
-<button onclick="window.switchTab('map')" id="nav-map" class="nav-btn px-4 py-2 rounded-xl text-xs font-bold transition-all text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200 flex items-center gap-2 justify-center">
-🗺️ Mapa Interativo
-</button>
-<button onclick="window.switchTab('list')" id="nav-list" class="nav-btn px-4 py-2 rounded-xl text-xs font-bold transition-all text-amber-600 dark:text-amber-400 bg-white dark:bg-slate-800 shadow-sm flex items-center gap-2 justify-center">
-📋 Demandas <span id="navDemandCount" class="ml-1 px-1.5 py-0.2 rounded-full bg-amber-500/20 text-amber-600 dark:text-amber-400 text-[10px]">0</span>
-</button>
-<button onclick="window.switchTab('dashboard')" id="nav-dashboard" class="nav-btn px-4 py-2 rounded-xl text-xs font-bold transition-all text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200 flex items-center gap-2 justify-center">
-📊 Dashboard
-</button>
-<button onclick="window.switchTab('new')" id="nav-new" class="nav-btn px-4 py-2 rounded-xl text-xs font-bold transition-all text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200 flex items-center gap-2 justify-center">
-➕ Nova Ordem
-</button>
-</nav>
-
-<div class="flex items-center gap-2 sm:gap-3">
-<button onclick="window.toggleTheme()" id="themeToggleBtn" aria-label="Alternar tema" class="px-3 py-2 rounded-xl text-xs font-bold bg-slate-200/70 hover:bg-slate-300/70 text-slate-700 dark:bg-slate-800 dark:hover:bg-slate-700 dark:text-amber-400 border border-slate-300/80 dark:border-slate-700/80 transition-all flex items-center gap-1.5 shadow-sm" title="Alternar Modo Noturno / Claro">
-<span id="themeToggleIcon">🌙</span> <span id="themeToggleText" class="hidden sm:inline">Modo Escuro</span>
-</button>
-
-<div id="userInfoArea" class="flex items-center gap-2">
-<button onclick="window.handleAuthAction()" id="userAuthBtn" class="px-4 py-2 rounded-xl text-xs font-bold bg-amber-500 hover:bg-amber-600 text-slate-950 transition-all flex items-center gap-2 shadow-sm hover:shadow-amber-500/20 justify-center">
-<span>🔑</span> <span id="userAuthBtnText">Entrar com Google</span>
-</button>
-</div>
-</div>
-
-</div>
-</div>
-
-<div id="mobileNav" class="hidden md:hidden border-t border-slate-200 dark:border-slate-800/80 bg-white/95 dark:bg-slate-950/95 px-2 py-1.5 justify-around text-xs font-semibold backdrop-blur-md">
-<button onclick="window.switchTab('map')" id="mnav-map" class="py-1.5 px-3 text-slate-600 dark:text-slate-400 rounded-xl text-center">🗺️ Mapa</button>
-<button onclick="window.switchTab('list')" id="mnav-list" class="py-1.5 px-3 text-amber-600 dark:text-amber-400 font-bold rounded-xl bg-slate-100 dark:bg-slate-900 text-center">📋 Lista</button>
-<button onclick="window.switchTab('dashboard')" id="mnav-dashboard" class="py-1.5 px-3 text-slate-600 dark:text-slate-400 rounded-xl text-center">📊 Dashboard</button>
-<button onclick="window.switchTab('new')" id="mnav-new" class="py-1.5 px-3 text-slate-600 dark:text-slate-400 rounded-xl text-center">➕ Criar</button>
-</div>
-</header>
-
-<main class="flex-1 max-w-7xl w-full mx-auto p-4 sm:p-6 space-y-6 flex flex-col justify-center">
-
-<div id="loggedOutView" class="min-h-[50vh] flex flex-col items-center justify-center text-center p-8 space-y-6 bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 rounded-3xl shadow-sm my-auto">
-<div class="w-20 h-20 rounded-3xl bg-amber-500/10 border border-amber-500/20 text-amber-500 flex items-center justify-center text-4xl shadow-inner">
-🔒
-</div>
-<div class="max-w-md space-y-2">
-<h2 class="text-2xl font-black text-slate-900 dark:text-white">Acesso Restrito ao Sistema</h2>
-<p class="text-xs text-slate-500 dark:text-slate-400 leading-relaxed">
-Para visualizar o mapa interativo, gerenciar demandas, acessar o dashboard e criar novas ordens de serviço, faça login com sua conta Google.
-</p>
-</div>
-<button onclick="window.handleAuthAction()" class="px-6 py-3.5 rounded-2xl text-xs font-black bg-amber-500 hover:bg-amber-600 text-slate-950 transition-all flex items-center gap-2 shadow-lg shadow-amber-500/20 hover:scale-105 active:scale-95 justify-center">
-<span>🔑</span> <span>Entrar com Conta Google</span>
-</button>
-</div>
-
-<!-- TAB 1: MAPA INTERATIVO -->
-<div id="tab-map" class="tab-content hidden space-y-4">
-<div class="bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 p-3.5 rounded-2xl shadow-sm flex flex-wrap items-center justify-between gap-3 transition-colors">
-<div class="flex flex-wrap items-center gap-2 w-full sm:w-auto">
-<label for="mapFilterCategory" class="text-xs font-bold text-slate-500 dark:text-slate-400 uppercase tracking-wider mr-1">Filtros:</label>
-<select id="mapFilterCategory" onchange="window.renderMap()" aria-label="Filtrar categoria no mapa" class="bg-slate-100 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 text-slate-800 dark:text-slate-200 text-xs rounded-xl px-3 py-2 outline-none focus:ring-2 focus:ring-amber-500">
-<option value="">Todas Categorias</option>
-<option value="POSTE">POSTE</option>
-<option value="PODA">PODA</option>
-<option value="CABO">CABO</option>
-<option value="ESTRUTURA">ESTRUTURA</option>
-<option value="TRANSFORMADOR">TRANSFORMADOR</option>
-<option value="BYPASS">BYPASS</option>
-<option value="OUTROS">OUTROS</option>
-</select>
-<select id="mapFilterStatus" aria-label="Filtrar status no mapa" onchange="window.renderMap()" class="bg-slate-100 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 text-slate-800 dark:text-slate-200 text-xs rounded-xl px-3 py-2 outline-none focus:ring-2 focus:ring-amber-500">
-<option value="">Todos Status (Ativos)</option>
-<option value="PENDENTE">PENDENTE</option>
-<option value="PROGRAMADO">PROGRAMADO</option>
-<option value="PARCIAL">PARCIAL</option>
-</select>
-</div>
-<div class="flex items-center gap-3 text-xs">
-<span class="text-slate-500 dark:text-slate-400 font-medium">
-Exibindo <span id="mapCounter" class="text-amber-600 dark:text-amber-400 font-bold">0</span> pontos georreferenciados
-</span>
-<button onclick="window.openUnmappedModal()" id="unmappedBtn" class="hidden px-2.5 py-1 bg-amber-500/10 hover:bg-amber-500/20 text-amber-600 dark:text-amber-400 border border-amber-500/30 rounded-xl font-bold transition-all flex items-center justify-center">
-⚠️ <span id="unmappedCountBadge">0</span> sem GPS
-</button>
-</div>
-</div>
-
-<div class="bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 p-2 rounded-2xl shadow-sm relative min-h-[500px] h-[calc(100vh-230px)]">
-<div id="map" class="w-full h-full min-h-[480px]"></div>
-</div>
-</div>
-
-<!-- TAB 2: DEMANDAS -->
-<div id="tab-list" class="tab-content hidden space-y-4">
-<div class="bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 p-4 rounded-2xl shadow-sm space-y-4 transition-colors">
-
-<!-- Active Filters Chips Bar -->
-<div id="activeFiltersBar" class="hidden flex flex-wrap items-center gap-2 pb-2 border-b border-slate-100 dark:border-slate-800 text-xs">
-<span class="text-slate-400 font-bold uppercase text-[10px]">Filtro Ativo:</span>
-<div id="activeFiltersChips" class="flex flex-wrap gap-1.5 items-center"></div>
-<button onclick="window.clearDashboardFilters()" class="text-amber-600 hover:underline font-bold text-[11px] ml-2">Limpar Filtros</button>
-</div>
-
-<div class="flex flex-col md:flex-row items-center justify-between gap-4">
-
-<div class="relative w-full md:w-80">
-<label for="searchInput" class="sr-only">Buscar por OS</label>
-<input type="text" id="searchInput" oninput="window.onSearchInput()" placeholder="Buscar OS, Ponto..." class="w-full bg-slate-100 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 text-slate-800 dark:text-slate-100 placeholder-slate-400 dark:placeholder-slate-500 text-xs rounded-xl pl-9 pr-4 py-2.5 outline-none focus:ring-2 focus:ring-amber-500">
-<span class="absolute left-3 top-2.5 text-slate-400 text-xs">🔍</span>
-</div>
-
-<div class="flex flex-wrap items-center gap-2 w-full md:w-auto">
-<select id="listFilterCategory" aria-label="Filtrar por Categoria" onchange="window.onFilterChange()" class="bg-slate-100 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 text-slate-800 dark:text-slate-200 text-xs rounded-xl px-3 py-2.5 outline-none focus:ring-2 focus:ring-amber-500">
-<option value="">Categorias</option>
-<option value="POSTE">POSTE</option>
-<option value="PODA">PODA</option>
-<option value="CABO">CABO</option>
-<option value="ESTRUTURA">ESTRUTURA</option>
-<option value="TRANSFORMADOR">TRANSFORMADOR</option>
-<option value="BYPASS">BYPASS</option>
-<option value="OUTROS">OUTROS</option>
-</select>
-
-<select id="listFilterStatus" aria-label="Filtrar por Status" onchange="window.onFilterChange()" class="bg-slate-100 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 text-slate-800 dark:text-slate-200 text-xs rounded-xl px-3 py-2.5 outline-none focus:ring-2 focus:ring-amber-500">
-<option value="">Status</option>
-<option value="PENDENTE">PENDENTE</option>
-<option value="PROGRAMADO">PROGRAMADO</option>
-<option value="PARCIAL">PARCIAL</option>
-</select>
-
-<select id="listSortOrder" aria-label="Ordenar ordens" onchange="window.onFilterChange()" class="bg-slate-100 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 text-slate-800 dark:text-slate-200 text-xs rounded-xl px-3 py-2.5 outline-none focus:ring-2 focus:ring-amber-500">
-<option value="recent">Mais Recentes</option>
-<option value="oldest">Mais Antigos (Aging)</option>
-</select>
-
-<div class="flex items-center bg-slate-100 dark:bg-slate-950 p-1 rounded-xl border border-slate-300 dark:border-slate-800">
-<button onclick="window.setListViewMode('cards')" id="viewModeCardsBtn" aria-label="Visualização em Cards" class="px-3 py-1.5 rounded-lg text-xs font-bold text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white transition-all flex items-center justify-center">
-📇 Cards
-</button>
-<button onclick="window.setListViewMode('rowlist')" id="viewModeRowListBtn" aria-label="Visualização em Lista" class="px-3 py-1.5 rounded-lg text-xs font-bold bg-amber-500 text-slate-950 transition-all shadow-sm flex items-center justify-center">
-📑 Lista
-</button>
-</div>
-</div>
-
-<div class="flex items-center gap-2 w-full md:w-auto justify-end flex-wrap">
-<button onclick="window.openArchivedModal()" class="px-3 py-2.5 bg-slate-200 dark:bg-slate-800 hover:bg-slate-300 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-300 rounded-xl text-xs font-bold shadow-sm transition-all flex items-center gap-1.5 justify-center">
-📂 Arquivo Concluídas (<span id="archivedCountBadge">0</span>)
-</button>
-<button onclick="window.downloadExcel()" class="px-3.5 py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-bold shadow-sm transition-all flex items-center gap-1.5 justify-center">
-📊 Excel
-</button>
-<button onclick="window.generateRoute()" class="px-4 py-2.5 bg-amber-600 hover:bg-amber-700 text-slate-950 font-black rounded-xl text-xs shadow-sm transition-all flex items-center gap-1.5 justify-center">
-Traçar Rota (<span id="selectedCountBadge">0</span>)
-</button>
-</div>
-
-</div>
-</div>
-
-<div id="ordersListCards" class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4 hidden"></div>
-<div id="ordersListRowContainer" class="space-y-3"></div>
-
-<!-- Pagination Container -->
-<div id="paginationContainer" class="flex items-center justify-between pt-4 pb-2 px-2 text-xs">
-<span id="paginationInfo" class="text-slate-500">Mostrando 0 de 0</span>
-<div class="flex gap-2">
-<button id="prevPageBtn" onclick="window.changePage(-1)" class="px-3 py-1.5 bg-slate-200 dark:bg-slate-800 rounded-xl font-bold disabled:opacity-40">Anterior</button>
-<button id="nextPageBtn" onclick="window.changePage(1)" class="px-3 py-1.5 bg-slate-200 dark:bg-slate-800 rounded-xl font-bold disabled:opacity-40">Próxima</button>
-</div>
-</div>
-</div>
-
-<!-- TAB 3: DASHBOARD EXECUTIVO -->
-<div id="tab-dashboard" class="tab-content hidden space-y-6">
-<div class="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-2 pb-2 border-b border-slate-200/80 dark:border-slate-800">
-<div>
-<h2 class="text-base font-black text-slate-900 dark:text-white tracking-tight flex items-center gap-2">
-<span>⚡</span> Painel Executivo & Indicadores (Clique em um indicador para filtrar)
-</h2>
-<p class="text-xs text-slate-500 dark:text-slate-400">Visão consolidada em tempo real da operação.</p>
-</div>
-<div class="text-[11px] font-bold text-amber-600 dark:text-amber-400 bg-amber-500/10 px-3 py-1 rounded-xl border border-amber-500/20">
-Sincronizado Ao Vivo
-</div>
-</div>
-
-<!-- KPI Cards Row (Interactive) -->
-<div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-4">
-
-<div onclick="window.filterByDashboard('total')" class="group relative bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800/80 p-5 rounded-2xl shadow-sm hover:shadow-md transition-all flex flex-col items-center justify-center text-center cursor-pointer hover:border-amber-500">
-<div class="w-10 h-10 rounded-xl bg-slate-100 dark:bg-slate-800/80 flex items-center justify-center text-slate-700 dark:text-slate-300 mb-2 group-hover:scale-110 transition-transform shadow-inner">📊</div>
-<span class="text-[11px] font-bold text-slate-400 dark:text-slate-500 uppercase tracking-widest mb-1">Total Ativas</span>
-<div id="dashTotal" class="text-3xl font-black text-slate-900 dark:text-white tracking-tight">0</div>
-</div>
-
-<div onclick="window.filterByDashboard('pendentes')" class="group relative bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800/80 p-5 rounded-2xl shadow-sm hover:shadow-md transition-all flex flex-col items-center justify-center text-center cursor-pointer hover:border-amber-500">
-<div class="w-10 h-10 rounded-xl bg-amber-500/10 flex items-center justify-center text-amber-600 dark:text-amber-400 mb-2 group-hover:scale-110 transition-transform shadow-inner border border-amber-500/20">⏳</div>
-<span class="text-[11px] font-bold text-amber-600 dark:text-amber-500 uppercase tracking-widest mb-1">Pendentes</span>
-<div id="dashPendentes" class="text-3xl font-black text-amber-600 dark:text-amber-400 tracking-tight">0</div>
-</div>
-
-<div onclick="window.filterByDashboard('concluidas')" class="group relative bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800/80 p-5 rounded-2xl shadow-sm hover:shadow-md transition-all flex flex-col items-center justify-center text-center cursor-pointer hover:border-emerald-500">
-<div class="w-10 h-10 rounded-xl bg-emerald-500/10 flex items-center justify-center text-emerald-600 dark:text-emerald-400 mb-2 group-hover:scale-110 transition-transform shadow-inner border border-emerald-500/20">✅</div>
-<span class="text-[11px] font-bold text-emerald-600 dark:text-emerald-500 uppercase tracking-widest mb-1">Concluídas</span>
-<div id="dashConcluidas" class="text-3xl font-black text-emerald-600 dark:text-emerald-400 tracking-tight">0</div>
-</div>
-
-<div onclick="window.filterByDashboard('fiscalizadas')" class="group relative bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800/80 p-5 rounded-2xl shadow-sm hover:shadow-md transition-all flex flex-col items-center justify-center text-center border-t-4 border-t-emerald-500 cursor-pointer hover:border-emerald-600">
-<div class="w-10 h-10 rounded-xl bg-emerald-500/10 flex items-center justify-center text-emerald-600 dark:text-emerald-400 mb-2 group-hover:scale-110 transition-transform shadow-inner border border-emerald-500/20">🔍</div>
-<span class="text-[11px] font-bold text-emerald-600 dark:text-emerald-500 uppercase tracking-widest mb-1">Fiscalizadas</span>
-<div id="dashFiscalizadas" class="text-3xl font-black text-emerald-600 dark:text-emerald-400 tracking-tight">0%</div>
-</div>
-
-<div onclick="window.filterByDashboard('emergencias')" class="group relative bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800/80 p-5 rounded-2xl shadow-sm hover:shadow-md transition-all flex flex-col items-center justify-center text-center border-t-4 border-t-red-500 cursor-pointer hover:border-red-600">
-<div class="w-10 h-10 rounded-xl bg-red-500/10 flex items-center justify-center text-red-600 dark:text-red-400 mb-2 group-hover:scale-110 transition-transform shadow-inner border border-red-500/20">🚨</div>
-<span class="text-[11px] font-bold text-red-600 dark:text-red-500 uppercase tracking-widest mb-1">Emergências</span>
-<div id="dashEmergencias" class="text-3xl font-black text-red-600 dark:text-red-400 tracking-tight">0</div>
-</div>
-
-<div class="group relative bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800/80 p-5 rounded-2xl shadow-sm hover:shadow-md transition-all flex flex-col items-center justify-center text-center sm:col-span-2 lg:col-span-1">
-<div class="w-10 h-10 rounded-xl bg-sky-500/10 flex items-center justify-center text-sky-600 dark:text-sky-400 mb-2 group-hover:scale-110 transition-transform shadow-inner border border-sky-500/20">⏱️</div>
-<span class="text-[11px] font-bold text-slate-400 dark:text-slate-500 uppercase tracking-widest mb-1">Idade média (abertas)</span>
-<div id="dashMediaDias" class="text-3xl font-black text-slate-900 dark:text-white tracking-tight">0d</div>
-</div>
-
-</div>
-
-<!-- Analytics Charts Grid -->
-<div class="grid grid-cols-1 md:grid-cols-2 gap-6">
-<div class="bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800/80 p-6 rounded-3xl shadow-sm hover:shadow-md transition-all space-y-4">
-<div class="flex items-center justify-between">
-<h3 class="text-xs font-black text-slate-700 dark:text-slate-200 uppercase tracking-wider flex items-center gap-2"><span>🍩</span> Status das Demandas (Ativas)</h3>
-<span class="text-[10px] font-bold text-slate-400 bg-slate-100 dark:bg-slate-800 px-2.5 py-1 rounded-lg">Clique na fatia</span>
-</div>
-<div class="h-64 relative flex items-center justify-center"><canvas id="statusChart"></canvas></div>
-</div>
-
-<div class="bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800/80 p-6 rounded-3xl shadow-sm hover:shadow-md transition-all space-y-4">
-<div class="flex items-center justify-between">
-<h3 class="text-xs font-black text-slate-700 dark:text-slate-200 uppercase tracking-wider flex items-center gap-2"><span>📊</span> Nível de Urgência</h3>
-<span class="text-[10px] font-bold text-slate-400 bg-slate-100 dark:bg-slate-800 px-2.5 py-1 rounded-lg">Clique na barra</span>
-</div>
-<div class="h-64 relative flex items-center justify-center"><canvas id="urgenciaChart"></canvas></div>
-</div>
-
-<div class="bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800/80 p-6 rounded-3xl shadow-sm hover:shadow-md transition-all space-y-4">
-<div class="flex items-center justify-between">
-<h3 class="text-xs font-black text-slate-700 dark:text-slate-200 uppercase tracking-wider flex items-center gap-2"><span>⚡</span> Distribuição por Categoria</h3>
-<span class="text-[10px] font-bold text-slate-400 bg-slate-100 dark:bg-slate-800 px-2.5 py-1 rounded-lg">Clique na área</span>
-</div>
-<div class="h-64 relative flex items-center justify-center"><canvas id="categoryChart"></canvas></div>
-</div>
-
-<div class="bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800/80 p-6 rounded-3xl shadow-sm hover:shadow-md transition-all space-y-4">
-<div class="flex items-center justify-between">
-<h3 class="text-xs font-black text-slate-700 dark:text-slate-200 uppercase tracking-wider flex items-center gap-2"><span>👷</span> Equipes Sugeridas</h3>
-<span class="text-[10px] font-bold text-slate-400 bg-slate-100 dark:bg-slate-800 px-2.5 py-1 rounded-lg">Clique na barra</span>
-</div>
-<div class="h-64 relative flex items-center justify-center"><canvas id="equipeChart"></canvas></div>
-</div>
-</div>
-
-</div>
-
-<!-- TAB 4: NOVA ORDEM DE SERVIÇO & IMPORTAÇÃO -->
-<div id="tab-new" class="tab-content hidden max-w-2xl mx-auto space-y-6">
-<div class="bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 p-6 rounded-2xl shadow-sm space-y-4">
-<div class="border-b border-slate-200/80 dark:border-slate-800 pb-3 flex items-center justify-between">
-<div>
-<h2 class="text-sm font-black text-amber-600 dark:text-amber-500">📁 Importar Planilha em Lote (Excel / CSV)</h2>
-<p class="text-[11px] text-slate-500 dark:text-slate-400">Envie um arquivo .xlsx, .xls ou .csv com várias demandas.</p>
-</div>
-</div>
-<div class="flex flex-col sm:flex-row items-center gap-3">
-<label id="importBtn" class="w-full sm:w-auto flex-1 text-center py-3 px-4 rounded-xl text-xs font-bold bg-amber-500/10 hover:bg-amber-500/20 text-amber-700 dark:text-amber-400 border border-amber-500/30 cursor-pointer transition-all flex items-center justify-center gap-2">
-<span>📊 Selecionar Planilha / CSV</span>
-<input type="file" id="excelFileInput" accept=".xlsx, .xls, .csv" onchange="window.processExcelImport(event)" class="hidden">
-</label>
-</div>
-</div>
-
-<div class="bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 p-6 rounded-2xl shadow-sm space-y-6">
-<div class="border-b border-slate-200/80 dark:border-slate-800 pb-4">
-<h2 class="text-lg font-black text-amber-600 dark:text-amber-500">➕ Cadastrar Nova Ordem de Manutenção</h2>
-<p class="text-xs text-slate-500 dark:text-slate-400">Preencha os campos abaixo para registrar a demanda no sistema.</p>
-</div>
-
-<form onsubmit="window.handleCreateOrder(event)" class="space-y-4">
-<div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
-<div>
-<label for="osProject" class="block text-xs font-bold text-slate-600 dark:text-slate-300 uppercase mb-1">Nº OS / Projeto *</label>
-<input type="text" id="osProject" required placeholder="Ex: OS-2026-99" class="w-full bg-slate-100 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 text-slate-800 dark:text-slate-100 rounded-xl px-4 py-2.5 text-xs outline-none focus:ring-2 focus:ring-amber-500">
-</div>
-
-<div>
-<label for="origem" class="block text-xs font-bold text-slate-600 dark:text-slate-300 uppercase mb-1">Origem *</label>
-<select id="origem" class="w-full bg-slate-100 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 text-slate-800 dark:text-slate-100 rounded-xl px-4 py-2.5 text-xs outline-none focus:ring-2 focus:ring-amber-500">
-<option value="OSM">OSM (Ordem de Serviço)</option>
-<option value="CHAMADO">Chamado de Vistoria</option>
-<option value="EMERGÊNCIA">Emergência Operacional</option>
-<option value="INSPEÇÃO">Inspeção Periódica</option>
-</select>
-</div>
-
-<div>
-<label for="category" class="block text-xs font-bold text-slate-600 dark:text-slate-300 uppercase mb-1">Categoria *</label>
-<select id="category" class="w-full bg-slate-100 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 text-slate-800 dark:text-slate-100 rounded-xl px-4 py-2.5 text-xs outline-none focus:ring-2 focus:ring-amber-500">
-<option value="POSTE">POSTE</option>
-<option value="PODA">PODA</option>
-<option value="CABO">CABO</option>
-<option value="ESTRUTURA">ESTRUTURA</option>
-<option value="TRANSFORMADOR">TRANSFORMADOR</option>
-<option value="BYPASS">BYPASS</option>
-<option value="OUTROS">OUTROS</option>
-</select>
-</div>
-
-<div>
-<label for="equipeSugerida" class="block text-xs font-bold text-slate-600 dark:text-slate-300 uppercase mb-1">Equipe Sugerida</label>
-<select id="equipeSugerida" class="w-full bg-slate-100 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 text-slate-800 dark:text-slate-100 rounded-xl px-4 py-2.5 text-xs outline-none focus:ring-2 focus:ring-amber-500">
-<option value="Não definida">Não definida</option>
-<option value="Linha Viva">Linha Viva</option>
-<option value="Linha Morta">Linha Morta</option>
-</select>
-</div>
-
-<div>
-<label for="alimentador" class="block text-xs font-bold text-slate-600 dark:text-slate-300 uppercase mb-1">Alimentador</label>
-<input type="text" id="alimentador" placeholder="Ex: SUB-01" class="w-full bg-slate-100 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 text-slate-800 dark:text-slate-100 rounded-xl px-4 py-2.5 text-xs outline-none focus:ring-2 focus:ring-amber-500">
-</div>
-
-<div>
-<label for="pontoEletrico" class="block text-xs font-bold text-slate-600 dark:text-slate-300 uppercase mb-1">Ponto Elétrico</label>
-<input type="text" id="pontoEletrico" placeholder="Ex: PT-4421" class="w-full bg-slate-100 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 text-slate-800 dark:text-slate-100 rounded-xl px-4 py-2.5 text-xs outline-none focus:ring-2 focus:ring-amber-500">
-</div>
-
-<div>
-<label for="orderDate" class="block text-xs font-bold text-slate-600 dark:text-slate-300 uppercase mb-1">Data da Ordem *</label>
-<input type="date" id="orderDate" required class="w-full bg-slate-100 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 text-slate-800 dark:text-slate-100 rounded-xl px-4 py-2.5 text-xs outline-none focus:ring-2 focus:ring-amber-500">
-</div>
-
-<div>
-<label for="status" class="block text-xs font-bold text-slate-600 dark:text-slate-300 uppercase mb-1">Status Inicial</label>
-<select id="status" onchange="window.toggleCreateScheduledFields()" class="w-full bg-slate-100 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 text-slate-800 dark:text-slate-100 rounded-xl px-4 py-2.5 text-xs outline-none focus:ring-2 focus:ring-amber-500">
-<option value="PENDENTE">PENDENTE</option>
-<option value="PROGRAMADO">PROGRAMADO</option>
-<option value="PARCIAL">PARCIAL</option>
-<option value="CONCLUÍDO">CONCLUÍDO</option>
-</select>
-</div>
-</div>
-
-<!-- Scheduled Fields & Checklist (Visible only if PROGRAMADO) -->
-<div id="createScheduledSection" class="hidden space-y-4 bg-amber-500/5 p-4 rounded-2xl border border-amber-500/20">
-<div>
-<label for="scheduledDate" class="block text-xs font-bold text-amber-600 dark:text-amber-400 uppercase mb-1">Data da Programação *</label>
-<input type="date" id="scheduledDate" class="w-full bg-slate-100 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 text-slate-800 dark:text-slate-100 rounded-xl px-4 py-2.5 text-xs outline-none focus:ring-2 focus:ring-amber-500">
-</div>
-<div>
-<span class="block text-xs font-bold text-slate-600 dark:text-slate-300 uppercase mb-2">Checklist de Programação</span>
-<div class="space-y-2 text-xs">
-<label class="flex items-center gap-2 cursor-pointer">
-<input type="checkbox" id="chkCroqui" class="w-4 h-4 accent-amber-500 rounded">
-<span>Croqui realizado</span>
-</label>
-<label class="flex items-center gap-2 cursor-pointer">
-<input type="checkbox" id="chkApr" class="w-4 h-4 accent-amber-500 rounded">
-<span>Pré-APR emitida</span>
-</label>
-<label class="flex items-center gap-2 cursor-pointer">
-<input type="checkbox" id="chkSgm" class="w-4 h-4 accent-amber-500 rounded">
-<span>Anexo SGM anexado</span>
-</label>
-</div>
-</div>
-</div>
-
-<div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
-<div>
-<label for="lat" class="block text-xs font-bold text-slate-600 dark:text-slate-300 uppercase mb-1">Latitude (Opcional, -90 a 90)</label>
-<input type="number" step="any" id="lat" min="-90" max="90" placeholder="-23.5505" class="w-full bg-slate-100 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 text-slate-800 dark:text-slate-100 rounded-xl px-4 py-2.5 text-xs outline-none focus:ring-2 focus:ring-amber-500">
-</div>
-<div>
-<label for="lng" class="block text-xs font-bold text-slate-600 dark:text-slate-300 uppercase mb-1">Longitude (Opcional, -180 a 180)</label>
-<input type="number" step="any" id="lng" min="-180" max="180" placeholder="-46.6333" class="w-full bg-slate-100 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 text-slate-800 dark:text-slate-100 rounded-xl px-4 py-2.5 text-xs outline-none focus:ring-2 focus:ring-amber-500">
-</div>
-</div>
-
-<button type="button" onclick="window.useCurrentLocation()" class="w-full text-center py-2.5 px-4 rounded-xl text-xs font-bold bg-slate-200/80 hover:bg-slate-300/80 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-800 dark:text-amber-400 transition-all border border-slate-300 dark:border-slate-700 flex items-center justify-center gap-2">
-📍 Usar minha localização GPS atual
-</button>
-
-<div>
-<label for="description" class="block text-xs font-bold text-slate-600 dark:text-slate-300 uppercase mb-1">Descrição Detalhada</label>
-<textarea id="description" rows="3" placeholder="Descreva o problema encontrado no local..." class="w-full bg-slate-100 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 text-slate-800 dark:text-slate-100 rounded-xl px-4 py-2.5 text-xs outline-none focus:ring-2 focus:ring-amber-500"></textarea>
-</div>
-
-<div class="pt-4 flex gap-3">
-<button type="submit" id="submitCreateBtn" class="flex-1 py-3 bg-amber-500 hover:bg-amber-600 text-slate-950 rounded-xl text-xs font-black shadow-md hover:shadow-amber-500/20 transition-all uppercase flex items-center justify-center gap-2">
-<span>💾 Salvar Ordem de Serviço</span>
-</button>
-</div>
-</form>
-</div>
-</div>
-
-</main>
-
-<!-- MODAL: ARQUIVO DE CONCLUÍDAS -->
-<div id="archivedModal" role="dialog" aria-modal="true" aria-labelledby="archivedModalTitle" class="fixed inset-0 bg-slate-950/70 backdrop-blur-sm z-50 flex items-center justify-center p-4 hidden">
-<div class="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl max-w-2xl w-full overflow-hidden shadow-2xl">
-<div class="p-4 border-b border-slate-200 dark:border-slate-800 flex justify-between items-center bg-slate-50 dark:bg-slate-950">
-<h3 id="archivedModalTitle" class="text-sm font-black text-emerald-600 dark:text-emerald-400">📂 Arquivo de Ordens Concluídas</h3>
-<button onclick="window.closeArchivedModal()" aria-label="Fechar" class="text-slate-400 hover:text-slate-700 dark:hover:text-white text-lg font-bold">✕</button>
-</div>
-<div class="p-5 space-y-3 max-h-[65vh] overflow-y-auto" id="archivedModalList"></div>
-<div class="p-4 border-t border-slate-200 dark:border-slate-800 flex justify-end bg-slate-50 dark:bg-slate-950">
-<button onclick="window.closeArchivedModal()" class="px-4 py-2 bg-slate-200 dark:bg-slate-800 text-slate-800 dark:text-slate-200 rounded-xl text-xs font-bold">Fechar</button>
-</div>
-</div>
-</div>
-
-<!-- MODAL: ORDENS SEM GPS -->
-<div id="unmappedModal" role="dialog" aria-modal="true" aria-labelledby="unmappedModalTitle" class="fixed inset-0 bg-slate-950/70 backdrop-blur-sm z-50 flex items-center justify-center p-4 hidden">
-<div class="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl max-w-lg w-full overflow-hidden shadow-2xl">
-<div class="p-4 border-b border-slate-200 dark:border-slate-800 flex justify-between items-center bg-slate-50 dark:bg-slate-950">
-<h3 id="unmappedModalTitle" class="text-sm font-black text-amber-600 dark:text-amber-500">⚠️ Ordens Sem Coordenadas GPS</h3>
-<button onclick="window.closeUnmappedModal()" aria-label="Fechar" class="text-slate-400 hover:text-slate-700 dark:hover:text-white text-lg font-bold">✕</button>
-</div>
-<div class="p-5 space-y-3 max-h-[65vh] overflow-y-auto" id="unmappedModalList"></div>
-<div class="p-4 border-t border-slate-200 dark:border-slate-800 flex justify-end bg-slate-50 dark:bg-slate-950">
-<button onclick="window.closeUnmappedModal()" class="px-4 py-2 bg-slate-200 dark:bg-slate-800 text-slate-800 dark:text-slate-200 rounded-xl text-xs font-bold">Fechar</button>
-</div>
-</div>
-</div>
-
-<!-- MODAL: FISCALIZAR -->
-<div id="fiscalizarModal" role="dialog" aria-modal="true" aria-labelledby="fiscalizarModalTitle" class="fixed inset-0 bg-slate-950/70 backdrop-blur-sm z-50 flex items-center justify-center p-4 hidden">
-<div class="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl max-w-md w-full overflow-hidden shadow-2xl">
-<div class="p-4 border-b border-slate-200 dark:border-slate-800 flex justify-between items-center bg-slate-50 dark:bg-slate-950">
-<h3 id="fiscalizarModalTitle" class="text-sm font-black text-amber-600 dark:text-amber-500">Fiscalizar Ordem</h3>
-<button onclick="window.closeFiscalizarModal()" aria-label="Fechar" class="text-slate-400 hover:text-slate-700 dark:hover:text-white text-lg font-bold">✕</button>
-</div>
-<div class="p-5 space-y-4 max-h-[70vh] overflow-y-auto">
-<div>
-<label for="fiscalizarStatusSelect" class="block text-xs font-bold text-slate-600 dark:text-slate-300 uppercase mb-1">Novo Status</label>
-<select id="fiscalizarStatusSelect" onchange="window.toggleFiscalizarScheduledFields()" class="w-full bg-slate-100 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 text-slate-800 dark:text-slate-100 rounded-xl px-3 py-2 text-xs font-medium outline-none focus:ring-2 focus:ring-amber-500">
-<option value="PENDENTE">PENDENTE</option>
-<option value="PROGRAMADO">PROGRAMADO</option>
-<option value="PARCIAL">PARCIAL</option>
-<option value="CONCLUÍDO">CONCLUÍDO (Arquivar)</option>
-</select>
-</div>
-
-<!-- Scheduled Fields & Checklist in Fiscalizar -->
-<div id="fiscalizarScheduledSection" class="hidden space-y-3 bg-amber-500/5 p-3 rounded-xl border border-amber-500/20">
-<div>
-<label for="fiscalizarScheduledDate" class="block text-xs font-bold text-amber-600 dark:text-amber-400 uppercase mb-1">Data da Programação *</label>
-<input type="date" id="fiscalizarScheduledDate" class="w-full bg-slate-100 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 text-slate-800 dark:text-slate-100 rounded-xl px-3 py-2 text-xs outline-none focus:ring-2 focus:ring-amber-500">
-</div>
-<div>
-<span class="block text-xs font-bold text-slate-600 dark:text-slate-300 uppercase mb-1">Checklist de Programação</span>
-<div class="space-y-1.5 text-xs">
-<label class="flex items-center gap-2 cursor-pointer">
-<input type="checkbox" id="fiscChkCroqui" class="w-4 h-4 accent-amber-500 rounded">
-<span>Croqui realizado</span>
-</label>
-<label class="flex items-center gap-2 cursor-pointer">
-<input type="checkbox" id="fiscChkApr" class="w-4 h-4 accent-amber-500 rounded">
-<span>Pré-APR emitida</span>
-</label>
-<label class="flex items-center gap-2 cursor-pointer">
-<input type="checkbox" id="fiscChkSgm" class="w-4 h-4 accent-amber-500 rounded">
-<span>Anexo SGM anexado</span>
-</label>
-</div>
-</div>
-</div>
-
-<div>
-<label for="fiscalizarUrgenciaSelect" class="block text-xs font-bold text-slate-600 dark:text-slate-300 uppercase mb-1">Nível de Urgência</label>
-<select id="fiscalizarUrgenciaSelect" class="w-full bg-slate-100 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 text-slate-800 dark:text-slate-100 rounded-xl px-3 py-2 text-xs font-medium outline-none focus:ring-2 focus:ring-amber-500">
-<option value="Não Avaliada">Não Avaliada</option>
-<option value="Baixa">Baixa (Manutenção Preventiva)</option>
-<option value="Média">Média (Acompanhar)</option>
-<option value="Alta">Alta (Risco Material)</option>
-<option value="Emergência">Emergência (Risco Imediato)</option>
-</select>
-</div>
-<div>
-<label for="fiscalizarPhotoInput" class="block text-xs font-bold text-slate-600 dark:text-slate-300 uppercase mb-1">Foto da Vistoria (Opcional - Compactada < 50KB)</label>
-<input type="file" id="fiscalizarPhotoInput" accept="image/*" onchange="window.processFiscalizarPhoto(event)" class="w-full text-slate-500 dark:text-slate-400 text-xs file:mr-3 file:py-2 file:px-3 file:rounded-xl file:border-0 file:text-xs file:font-bold file:bg-amber-500/10 file:text-amber-600 dark:file:text-amber-400 cursor-pointer">
-<div id="photoCompressStatus" class="text-[10px] text-amber-600 dark:text-amber-400 mt-1 font-semibold hidden">⌛ Processando e otimizando imagem..
+</body>
+</html>

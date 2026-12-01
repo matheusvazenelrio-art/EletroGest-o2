@@ -812,13 +812,6 @@ Sincronizado Ao Vivo
     }
   }
 
-  function isMobileDevice() {
-    const ua = navigator.userAgent || "";
-    const mobileUa = /Android|webOS|iPhone|iPad|iPod|BlackBerry|IEMobile|Opera Mini/i.test(ua);
-    const smallViewport = window.innerWidth < 768;
-    return mobileUa || smallViewport;
-  }
-
   // 4. TEMA CLARO / ESCURO
   function applyTheme(isDark) {
     const html = document.documentElement;
@@ -844,7 +837,7 @@ Sincronizado Ao Vivo
     applyTheme(!isCurrentlyDark);
   };
 
-  // 5. AUTENTICAÇÃO GOOGLE & FIRESTORE REALTIME
+  // 5. AUTENTICAÇÃO GOOGLE (POPUP DIRETO) & FIRESTORE REALTIME
   window.handleAuthAction = async function () {
     if (!firebaseReady || !auth) {
       showToast("Firebase não inicializado. Verifique a ligação ou o domínio.", "error");
@@ -865,27 +858,8 @@ Sincronizado Ao Vivo
       const provider = new firebase.auth.GoogleAuthProvider();
       provider.setCustomParameters({ prompt: "select_account" });
 
-      if (isMobileDevice()) {
-        await auth.signInWithRedirect(provider);
-        return;
-      }
-
-      try {
-        await auth.signInWithPopup(provider);
-        showToast("Sessão iniciada com sucesso!", "success");
-      } catch (popupErr) {
-        const fallbackCodes = [
-          "auth/popup-blocked",
-          "auth/popup-closed-by-user",
-          "auth/operation-not-supported-in-this-environment",
-          "auth/cancelled-popup-request"
-        ];
-        if (fallbackCodes.includes(popupErr.code)) {
-          await auth.signInWithRedirect(provider);
-          return;
-        }
-        throw popupErr;
-      }
+      await auth.signInWithPopup(provider);
+      showToast("Sessão iniciada com sucesso!", "success");
     } catch (err) {
       console.error("Erro de autenticação:", err);
       updateSyncBadge("⚠️ Erro Login", "error");
@@ -2246,13 +2220,6 @@ Sincronizado Ao Vivo
       updateSyncBadge("⚠️ Sem Firebase", "error");
       return;
     }
-
-    auth.getRedirectResult().catch((err) => {
-      if (err && err.code && err.code !== "auth/popup-closed-by-user") {
-        console.error("Erro no retorno de redirect:", err);
-        showToast("Erro no login: " + err.message, "error");
-      }
-    });
 
     auth.onAuthStateChanged((user) => {
       state.user = user || null;

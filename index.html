@@ -634,15 +634,17 @@ Sincronizado Ao Vivo
 
 <script>
 (() => {
-  // 1. CONFIGURAÇÃO DO FIREBASE (SUBSTITUA PELAS CREDENCIAIS REAIS DO SEU PROJETO)
+  // 1. CONFIGURAÇÃO DO FIREBASE (PROJETO ELETROGESTÃO)
   const firebaseConfig = {
-    apiKey: "SUA_API_KEY",
-    authDomain: "SEU_PROJETO.firebaseapp.com",
-    projectId: "SEU_PROJETO_ID",
-    storageBucket: "SEU_PROJETO.appspot.com",
-    messagingSenderId: "SEU_SENDER_ID",
-    appId: "SEU_APP_ID"
-  };
+    apiKey: "AIzaSyCkKkq9A74MMY6MrfWiLYjAyWkDkKR8a1M",
+    authDomain: "eletrogestao-38596.firebaseapp.com",
+    databaseURL: "https://eletrogestao-38596-default-rtdb.firebaseio.com",
+    projectId: "eletrogestao-38596",
+    storageBucket: "eletrogestao-38596.firebasestorage.app",
+    messagingSenderId: "505140333342",
+    appId: "1:505140333342:web:7b24bd715fc8417e98570f",
+    measurementId: "G-B7ZDW50Y4X"
+  };[span_1](start_span)[span_1](end_span)
 
   let auth = null;
   let db = null;
@@ -794,12 +796,7 @@ Sincronizado Ao Vivo
   // 5. AUTENTICAÇÃO GOOGLE & FIRESTORE REALTIME
   window.handleAuthAction = async function () {
     if (!firebaseReady || !auth) {
-      showToast("Configure as credenciais reais do Firebase no código antes de entrar.", "warn");
-      return;
-    }
-
-    if (firebaseConfig.apiKey === "SUA_API_KEY") {
-      showToast("Substitua 'SUA_API_KEY' e os demais campos do firebaseConfig pelas chaves do seu projeto.", "warn");
+      showToast("Não foi possível inicializar o Firebase neste ambiente.", "warn");
       return;
     }
 
